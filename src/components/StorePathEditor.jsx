@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { sortAisles, moveAisle, reverseAisles } from "../lib/pathSort.js";
-import { AISLE_COLORS, STORE_TEMPLATES } from "../lib/storeTemplates.js";
+import { AISLE_COLORS } from "../lib/storeTemplates.js";
 import { IconArrowUp, IconArrowDown, IconSwap, IconPlus, IconTrash, IconGrip, IconX } from "./Icons.jsx";
 
 export function StorePathEditor({
@@ -23,7 +23,6 @@ export function StorePathEditor({
   const [editingName, setEditingName] = useState("");
   const [dragIndex, setDragIndex] = useState(null);
 
-  // Create store modal state
   const [storeName, setStoreName] = useState("");
   const [templateKey, setTemplateKey] = useState("aldi");
 
@@ -63,10 +62,10 @@ export function StorePathEditor({
     <div className="path-editor">
       <div className="path-header-card">
         <div>
-          <span className="eyebrow">Walking Path</span>
+          <span className="eyebrow">Walking Path · <span className="tabular-nums">{ordered.length}</span> Stops</span>
           <h2>{activeStore?.name || "Store"}</h2>
           <p className="muted-sm">
-            Arrange aisles in the order you walk them. Your grocery list re-sorts instantly.
+            Arrange aisles in the order you walk them. Tap any name to rename, or drag and use arrows to reorder.
           </p>
         </div>
         <div className="path-header-actions">
@@ -108,9 +107,9 @@ export function StorePathEditor({
             onDragEnd={() => setDragIndex(null)}
           >
             <span className="drag-handle" aria-hidden="true">
-              <IconGrip size={16} />
+              <IconGrip size={14} />
             </span>
-            <span className="aisle-step-num" style={{ backgroundColor: aisle.color || "#15614B" }}>
+            <span className="aisle-step-num tabular-nums" style={{ backgroundColor: aisle.color || "#135E49" }}>
               {idx + 1}
             </span>
 
@@ -142,30 +141,30 @@ export function StorePathEditor({
             <div className="aisle-row-controls">
               <button
                 type="button"
-                className="icon-subtle-btn"
+                className="aisle-ctrl-btn"
                 onClick={() => onReorderAisles(activeStore.id, moveAisle(ordered, idx, idx - 1))}
                 disabled={idx === 0}
                 aria-label={`Move ${aisle.name} up`}
               >
-                <IconArrowUp size={17} />
+                <IconArrowUp size={16} />
               </button>
               <button
                 type="button"
-                className="icon-subtle-btn"
+                className="aisle-ctrl-btn"
                 onClick={() => onReorderAisles(activeStore.id, moveAisle(ordered, idx, idx + 1))}
                 disabled={idx === ordered.length - 1}
                 aria-label={`Move ${aisle.name} down`}
               >
-                <IconArrowDown size={17} />
+                <IconArrowDown size={16} />
               </button>
               <button
                 type="button"
-                className="icon-subtle-btn danger"
+                className="aisle-ctrl-btn danger"
                 onClick={() => onDeleteAisle(aisle.id)}
                 disabled={ordered.length <= 1}
                 aria-label={`Remove ${aisle.name}`}
               >
-                <IconTrash size={16} />
+                <IconTrash size={15} />
               </button>
             </div>
           </div>

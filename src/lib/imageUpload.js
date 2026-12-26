@@ -3,8 +3,20 @@ export const JPEG_QUALITY = 0.78;
 export const MAX_LOCAL_DATA_URL_BYTES = 180_000;
 export const STORAGE_BUCKET = "item-images";
 
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i;
+
 export function isDataUrl(value) {
   return typeof value === "string" && value.startsWith("data:image/");
+}
+
+export function isLikelyImageFile(file) {
+  if (!file) return false;
+  if (typeof file.type === "string" && file.type.startsWith("image/")) return true;
+  if (typeof file.type === "string" && file.type !== "") return false;
+  // iOS Safari occasionally leaves file.type empty for camera roll / HEIC picks
+  if (typeof file.name === "string" && IMAGE_EXT_RE.test(file.name)) return true;
+  // If both type and name are missing (rare blob picks), allow decode attempt
+  return true;
 }
 
 function makeUuid() {
@@ -33,48 +45,119 @@ export function dataUrlToBlob(dataUrl) {
   return new Blob([bytes], { type: mimeType });
 }
 
-function loadImageElement(objectUrl) {
+function loadImageElement(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
+    img.decoding = "async";
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error("Could not decode image file"));
-    img.src = objectUrl;
+    img.src = src;
   });
 }
 
-function canvasToBlob(canvas, type, quality) {
+function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) reject(new Error("Could not compress image"));
-        else resolve(blob);
-      },
-      type,
-      quality
-    );
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read image file"));
+    reader.readAsDataURL(file);
   });
+}
+
+function canvasToBlobSafe(canvas, type, quality, fallbackDataUrl) {
+  if (typeof canvas.toBlob !== "function") {
+    return Promise.resolve(dataUrlToBlob(fallbackDataUrl));
+  }
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob(
+        (blob) => {
+          resolve(blob || dataUrlToBlob(fallbackDataUrl));
+        },
+        type,
+        quality
+      );
+    } catch {
+      resolve(dataUrlToBlob(fallbackDataUrl));
+    }
+  });
+}
+
+async function decodeDrawable(file) {
+  // 1. Prefer createImageBitmap with EXIF orientation support (handles iPhone photos cleanly)
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      return {
+        drawable: bitmap,
+        width: bitmap.width || 1,
+        height: bitmap.height || 1,
+        cleanup: () => {
+          if (typeof bitmap.close === "function") bitmap.close();
+        },
+      };
+    } catch {
+      // Fall through to Image() decoders (older Safari / HEIC quirks)
+    }
+  }
+
+  // 2. Object URL -> Image element
+  if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await loadImageElement(objectUrl);
+      return {
+        drawable: img,
+        width: img.naturalWidth || img.width || 1,
+        height: img.naturalHeight || img.height || 1,
+        cleanup: () => URL.revokeObjectURL(objectUrl),
+      };
+    } catch {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  // 3. FileReader data URL -> Image element (most reliable fallback on WebViews / Safari)
+  const dataUrl = await readFileAsDataUrl(file);
+  const img = await loadImageElement(dataUrl);
+  return {
+    drawable: img,
+    width: img.naturalWidth || img.width || 1,
+    height: img.naturalHeight || img.height || 1,
+    cleanup: () => {},
+  };
 }
 
 /**
- * Resizes & compresses an image File client-side on an offscreen canvas
+ * Resizes & compresses an image File client-side on a canvas
  * (max 640px longest edge, JPEG quality 0.78).
  * Returns { blob, dataUrl, width, height, bytes }.
  */
 export async function compressImageFile(file, options = {}) {
   if (!file) throw new Error("No image selected");
-  if (file.type && !file.type.startsWith("image/")) {
-    throw new Error("Please select an image file");
+  if (!isLikelyImageFile(file)) {
+    throw new Error("Please choose a photo (JPG, PNG, WebP, or HEIC).");
   }
 
   const maxEdge = options.maxEdge ?? MAX_IMAGE_EDGE;
   const initialQuality = options.quality ?? JPEG_QUALITY;
   const maxBytes = options.maxBytes ?? MAX_LOCAL_DATA_URL_BYTES;
 
-  const objectUrl = URL.createObjectURL(file);
+  let decoded;
   try {
-    const img = await loadImageElement(objectUrl);
-    const srcW = img.naturalWidth || img.width || 1;
-    const srcH = img.naturalHeight || img.height || 1;
+    decoded = await decodeDrawable(file);
+  } catch {
+    const isHeic = /\.(heic|heif)$/i.test(file.name || "") || /heic|heif/i.test(file.type || "");
+    throw new Error(
+      isHeic
+        ? "This browser couldn't decode that HEIC photo. Try taking a fresh photo or choosing a JPG/PNG."
+        : "Couldn't read that photo. Please try another image."
+    );
+  }
+
+  try {
+    const srcW = decoded.width || 1;
+    const srcH = decoded.height || 1;
     const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
     const width = Math.max(1, Math.round(srcW * scale));
     const height = Math.max(1, Math.round(srcH * scale));
@@ -88,17 +171,17 @@ export async function compressImageFile(file, options = {}) {
     // Fill warm white background so PNGs with transparency compress cleanly as JPEG
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(img, 0, 0, width, height);
+    ctx.drawImage(decoded.drawable, 0, 0, width, height);
 
     let quality = initialQuality;
     let dataUrl = canvas.toDataURL("image/jpeg", quality);
-    let blob = await canvasToBlob(canvas, "image/jpeg", quality);
+    let blob = await canvasToBlobSafe(canvas, "image/jpeg", quality, dataUrl);
 
     // Step down quality slightly if the image is unusually noisy/detailed for localStorage
     while (dataUrl.length > maxBytes && quality > 0.45) {
       quality = Math.max(0.45, Number((quality - 0.12).toFixed(2)));
       dataUrl = canvas.toDataURL("image/jpeg", quality);
-      blob = await canvasToBlob(canvas, "image/jpeg", quality);
+      blob = await canvasToBlobSafe(canvas, "image/jpeg", quality, dataUrl);
     }
 
     return {
@@ -109,7 +192,7 @@ export async function compressImageFile(file, options = {}) {
       bytes: blob.size,
     };
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    decoded.cleanup();
   }
 }
 
@@ -137,7 +220,7 @@ export async function uploadBlobToStorage({ blob, householdId, supabaseClient })
 }
 
 /**
- * High-level helper used by AddItemBar, ItemEditorSheet, and BarcodeScannerSheet.
+ * High-level helper used by AddItemBar, ItemEditorSheet, BarcodeScannerSheet, and quick list photo tap.
  * Compresses the chosen image, uploads to Storage in cloud mode, or returns
  * a safe compressed data URL in local mode.
  */

@@ -8,6 +8,7 @@ import {
 import { buildItemSuggestions } from "../lib/search.js";
 import { processAndStoreItemImage } from "../lib/imageUpload.js";
 import { AreaPicker } from "./AreaPicker.jsx";
+import { ItemThumbnail } from "./ItemThumbnail.jsx";
 import {
   IconBarcode,
   IconCamera,
@@ -139,6 +140,7 @@ export function AddItemBar({
         supabaseClient,
       });
       setImageUrl(res.imageUrl);
+      onNotify?.("Photo attached!");
     } catch (err) {
       onNotify?.(err?.message || "Could not attach photo");
     } finally {
@@ -208,7 +210,7 @@ export function AddItemBar({
           </button>
         </div>
 
-        {/* Autocomplete suggestions dropdown */}
+        {/* Autocomplete suggestions dropdown with visual thumbnails */}
         {suggestions.length > 0 && (
           <div className="suggest-dropdown" role="listbox" aria-label="Item suggestions">
             {suggestions.map((s) => (
@@ -219,23 +221,11 @@ export function AddItemBar({
                 className="suggest-item"
                 onClick={() => handleSelectSuggestion(s)}
               >
-                {s.image_url ? (
-                  <img src={s.image_url} alt="" className="suggest-thumb" />
-                ) : (
-                  <span
-                    className="suggest-dot-wrap"
-                    aria-hidden="true"
-                  >
-                    <span
-                      className="aisle-dot"
-                      style={{ backgroundColor: s.aisle?.color || "#15614B" }}
-                    />
-                  </span>
-                )}
+                <ItemThumbnail item={s} size="sm" />
                 <span className="suggest-body">
                   <span className="suggest-name">
                     {s.name}
-                    {s.quantity && <span className="suggest-qty">{s.quantity}</span>}
+                    {s.quantity && <span className="suggest-qty tabular-nums">{s.quantity}</span>}
                   </span>
                   <span className="suggest-meta">
                     {s.aisle?.name && (
@@ -269,11 +259,11 @@ export function AddItemBar({
               />
 
               <div className="add-spot-wrap">
-                <IconMapPin size={14} />
+                <IconMapPin size={15} />
                 <input
                   type="text"
                   className="add-spot-input"
-                  placeholder="Spot (e.g. Back wall)"
+                  placeholder="Spot detail (e.g. Back wall, top shelf)"
                   value={effectiveSpot}
                   onChange={(e) => {
                     setSpot(e.target.value);
@@ -307,7 +297,8 @@ export function AddItemBar({
 
                 {imageUrl ? (
                   <div className="add-photo-preview">
-                    <img src={imageUrl} alt="Item preview" className="add-photo-thumb" />
+                    <img src={imageUrl} alt="Attached item preview" className="add-photo-thumb" />
+                    <span className="add-photo-caption">Photo ready</span>
                     <button
                       type="button"
                       className="add-photo-remove"
@@ -321,13 +312,13 @@ export function AddItemBar({
                   <div className="add-photo-btn-group">
                     <button
                       type="button"
-                      className="photo-pill-btn"
+                      className={`photo-pill-btn ${showPhotoChoices ? "is-active" : ""}`}
                       onClick={() => setShowPhotoChoices((v) => !v)}
                       disabled={imageLoading}
                       aria-expanded={showPhotoChoices}
                       aria-label="Add photo"
                     >
-                      <IconCamera size={15} />
+                      <IconCamera size={16} />
                       <span>{imageLoading ? "Saving…" : "Photo"}</span>
                     </button>
                     {showPhotoChoices && (

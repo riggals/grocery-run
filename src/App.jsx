@@ -431,6 +431,39 @@ export default function App() {
     }
   }
 
+  async function handleUpdateItemPhoto(item, nextImageUrl) {
+    if (!item) return;
+    if (isCloud) {
+      setCloudState((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((it) =>
+                it.id === item.id ? { ...it, image_url: nextImageUrl || null } : it
+              ),
+            }
+          : prev
+      );
+      const { error } = await supabase
+        .from("list_items")
+        .update({ image_url: nextImageUrl || null })
+        .eq("id", item.id);
+      if (error) {
+        showToast(error.message);
+        reloadCloudData(activeHouseholdId);
+        return;
+      }
+    } else {
+      setLocalState((prev) => ({
+        ...prev,
+        items: prev.items.map((it) =>
+          it.id === item.id ? { ...it, image_url: nextImageUrl || null } : it
+        ),
+      }));
+    }
+    showToast(nextImageUrl ? `Saved photo for ${item.name}` : `Removed photo for ${item.name}`);
+  }
+
   async function handleDeleteItem(itemId) {
     if (isCloud) {
       setCloudState((prev) => (prev ? { ...prev, items: prev.items.filter((it) => it.id !== itemId) } : prev));
@@ -912,10 +945,15 @@ export default function App() {
               searchQuery={searchQuery}
               onSearchQueryChange={setSearchQuery}
               onToggleItem={handleToggleItem}
+              isCloud={isCloud}
+              householdId={activeHouseholdId}
+              supabaseClient={supabase}
               onEditItem={(item, aisleId, spot) => setEditingItem({ item, aisleId, spot })}
+              onUpdateItemPhoto={handleUpdateItemPhoto}
               onQuickAdd={handleAddItem}
               onClearChecked={handleClearChecked}
               onUncheckAll={handleUncheckAll}
+              onNotify={showToast}
             />
           </>
         )}

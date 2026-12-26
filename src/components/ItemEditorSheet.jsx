@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { sortAisles } from "../lib/pathSort.js";
 import { processAndStoreItemImage } from "../lib/imageUpload.js";
 import { AreaPicker } from "./AreaPicker.jsx";
+import { ItemThumbnail } from "./ItemThumbnail.jsx";
 import { IconCamera, IconImage, IconTrash, IconX } from "./Icons.jsx";
 
 export function ItemEditorSheet({
@@ -87,7 +88,7 @@ export function ItemEditorSheet({
         </div>
 
         <form className="sheet-form" onSubmit={handleSubmit}>
-          {/* Photo section */}
+          {/* Photo section always previews the item thumbnail (real photo or curated illustration) */}
           <div className="editor-photo-card">
             <input
               ref={cameraRef}
@@ -105,9 +106,22 @@ export function ItemEditorSheet({
               onChange={handleFileSelected}
             />
 
-            {imageUrl ? (
-              <div className="editor-photo-preview-wrap">
-                <img src={imageUrl} alt={name || "Item photo"} className="editor-photo-preview" />
+            <div className="editor-photo-preview-wrap">
+              <ItemThumbnail
+                item={{ ...item, name: name || item?.name, image_url: imageUrl }}
+                src={imageUrl}
+                alt={name || "Item photo"}
+                size="lg"
+              />
+              <div className="editor-photo-meta">
+                <span className="editor-photo-label">
+                  {imageUrl ? "Saved product photo" : "Illustrated thumbnail"}
+                </span>
+                <span className="editor-photo-hint">
+                  {imageUrl
+                    ? "Synced with your list rows."
+                    : "Snap or pick a photo of the exact package."}
+                </span>
                 <div className="editor-photo-btns">
                   <button
                     type="button"
@@ -116,7 +130,7 @@ export function ItemEditorSheet({
                     disabled={imageBusy}
                   >
                     <IconCamera size={15} />
-                    <span>{imageBusy ? "Saving…" : "Retake"}</span>
+                    <span>{imageBusy ? "Saving…" : imageUrl ? "Retake" : "Take Photo"}</span>
                   </button>
                   <button
                     type="button"
@@ -125,43 +139,21 @@ export function ItemEditorSheet({
                     disabled={imageBusy}
                   >
                     <IconImage size={15} />
-                    <span>Change</span>
+                    <span>{imageUrl ? "Change" : "Library"}</span>
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger-outline btn-sm"
-                    onClick={() => setImageUrl(null)}
-                    disabled={imageBusy}
-                  >
-                    Remove
-                  </button>
+                  {imageUrl && (
+                    <button
+                      type="button"
+                      className="btn btn-danger-outline btn-sm"
+                      onClick={() => setImageUrl(null)}
+                      disabled={imageBusy}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               </div>
-            ) : (
-              <div className="editor-photo-empty">
-                <span className="editor-photo-label">Photo (optional)</span>
-                <div className="editor-photo-btns">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => cameraRef.current?.click()}
-                    disabled={imageBusy}
-                  >
-                    <IconCamera size={15} />
-                    <span>{imageBusy ? "Saving…" : "Take Photo"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => libraryRef.current?.click()}
-                    disabled={imageBusy}
-                  >
-                    <IconImage size={15} />
-                    <span>Choose Photo</span>
-                  </button>
-                </div>
-              </div>
-            )}
+            </div>
             {imageError && <div className="notice-box warn">{imageError}</div>}
           </div>
 

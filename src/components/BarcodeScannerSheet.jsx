@@ -9,6 +9,7 @@ import {
 import { categorizeItem } from "../lib/categorizer.js";
 import { processAndStoreItemImage } from "../lib/imageUpload.js";
 import { AreaPicker } from "./AreaPicker.jsx";
+import { ItemThumbnail } from "./ItemThumbnail.jsx";
 import { IconBarcode, IconCamera, IconCheck, IconImage, IconX } from "./Icons.jsx";
 
 const SUPPORTED_FORMATS = ["upc_a", "upc_e", "ean_13", "ean_8", "code_128"];
@@ -340,9 +341,22 @@ export function BarcodeScannerSheet({
                 className="sr-only-input"
                 onChange={handlePhotoSelected}
               />
-              {imageUrl ? (
-                <div className="editor-photo-preview-wrap">
-                  <img src={imageUrl} alt={productName || "Scanned product"} className="editor-photo-preview" />
+              <div className="editor-photo-preview-wrap">
+                <ItemThumbnail
+                  item={{ name: productName || "Product", category_key: categorizeItem(productName || ""), image_url: imageUrl }}
+                  src={imageUrl}
+                  alt={productName || "Scanned product"}
+                  size="lg"
+                />
+                <div className="editor-photo-meta">
+                  <span className="editor-photo-label">
+                    {imageUrl ? "Product photo ready" : "Illustrated thumbnail"}
+                  </span>
+                  <span className="editor-photo-hint">
+                    {imageUrl
+                      ? "Remembered with this barcode for future scans."
+                      : "Optional: snap the package so it's unmistakable."}
+                  </span>
                   <div className="editor-photo-btns">
                     <button
                       type="button"
@@ -351,30 +365,7 @@ export function BarcodeScannerSheet({
                       disabled={imageBusy}
                     >
                       <IconCamera size={15} />
-                      <span>Replace</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger-outline btn-sm"
-                      onClick={() => setImageUrl(null)}
-                      disabled={imageBusy}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="editor-photo-empty">
-                  <span className="editor-photo-label">Product photo (optional)</span>
-                  <div className="editor-photo-btns">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => cameraInputRef.current?.click()}
-                      disabled={imageBusy}
-                    >
-                      <IconCamera size={15} />
-                      <span>{imageBusy ? "Saving…" : "Snap Photo"}</span>
+                      <span>{imageBusy ? "Saving…" : imageUrl ? "Retake" : "Take Photo"}</span>
                     </button>
                     <button
                       type="button"
@@ -383,11 +374,21 @@ export function BarcodeScannerSheet({
                       disabled={imageBusy}
                     >
                       <IconImage size={15} />
-                      <span>Library</span>
+                      <span>{imageUrl ? "Change" : "Library"}</span>
                     </button>
+                    {imageUrl && (
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-sm"
+                        onClick={() => setImageUrl(null)}
+                        disabled={imageBusy}
+                      >
+                        Remove
+                      </button>
+                    )}
                   </div>
                 </div>
-              )}
+              </div>
             </div>
 
             <label className="field">

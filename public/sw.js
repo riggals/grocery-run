@@ -1,4 +1,4 @@
-const CACHE_NAME = "groceryrun-pwa-v2";
+const CACHE_NAME = "groceryrun-pwa-v3";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,16 +11,26 @@ const APP_SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL))
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys()
+    caches
+      .keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("fetch", (event) => {
@@ -28,7 +38,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
 
-  // Never cache Supabase API, realtime, or Open Food Facts calls
+  // Never cache Supabase API, realtime, storage uploads, or Open Food Facts calls
   if (
     url.hostname.endsWith(".supabase.co") ||
     url.hostname.includes("openfoodfacts.org") ||
@@ -41,13 +51,15 @@ self.addEventListener("fetch", (event) => {
   // Only handle same-origin requests
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests: network-first with cached app shell fallback
-  if (request.mode === "navigate") {
+  // Navigation requests & index.html: network-first (bypass HTTP cache) so deploys show immediately
+  if (request.mode === "navigate" || url.pathname.endsWith("/index.html")) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: "no-store" })
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", clone));
+          if (res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", clone));
+          }
           return res;
         })
         .catch(() => caches.match("./index.html"))
@@ -55,7 +67,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets: cache-first with background refresh
+  // Never serve stale sw.js
+  if (url.pathname.endsWith("/sw.js")) {
+    event.respondWith(fetch(request, { cache: "no-store" }));
+    return;
+  }
+
+  // Hashed Vite assets & icons: cache-first with background refresh
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
