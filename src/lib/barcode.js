@@ -96,6 +96,21 @@ export function mapOffCategoriesToKey(categoriesTags, fallbackName = "") {
   return categorizeItem(fallbackName);
 }
 
+export function extractOpenFoodFactsImage(product) {
+  if (!product || typeof product !== "object") return null;
+  const candidates = [
+    product.image_front_small_url,
+    product.image_small_url,
+    product.image_url,
+  ];
+  for (const raw of candidates) {
+    const url = String(raw || "").trim();
+    if (/^https:\/\//i.test(url)) return url;
+    if (/^http:\/\//i.test(url)) return url.replace(/^http:\/\//i, "https://");
+  }
+  return null;
+}
+
 export function parseOpenFoodFactsResponse(barcode, payload) {
   if (!payload || payload.status !== 1 || !payload.product) {
     return null;
@@ -109,6 +124,7 @@ export function parseOpenFoodFactsResponse(barcode, payload) {
 
   const displayName = rawName || brand;
   const category_key = mapOffCategoriesToKey(p.categories_tags, displayName);
+  const image_url = extractOpenFoodFactsImage(p);
 
   return {
     barcode: normalizeBarcode(barcode),
@@ -116,6 +132,7 @@ export function parseOpenFoodFactsResponse(barcode, payload) {
     brand,
     default_quantity: quantity,
     category_key,
+    image_url,
     source: "openfoodfacts",
   };
 }
@@ -140,6 +157,7 @@ export async function lookupBarcode(rawCode, customBarcodes = [], options = {}) 
         brand: saved.brand || "",
         default_quantity: saved.default_quantity || "",
         category_key: saved.category_key || categorizeItem(saved.product_name),
+        image_url: saved.image_url || null,
         source: "saved",
       },
     };
@@ -152,7 +170,7 @@ export async function lookupBarcode(rawCode, customBarcodes = [], options = {}) 
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,categories_tags,quantity`;
+    const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,categories_tags,quantity,image_front_small_url,image_small_url,image_url`;
     const res = await fetchFn(url, {
       signal: controller.signal,
       headers: { Accept: "application/json" },

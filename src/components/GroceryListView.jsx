@@ -1,13 +1,30 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { groupItemsByStorePath } from "../lib/pathSort.js";
+import { filterListItems } from "../lib/search.js";
 import { QUICK_ADD_CHIPS, categorizeItem } from "../lib/categorizer.js";
-import { IconCheck, IconChevronDown, IconTrash } from "./Icons.jsx";
+import { IconCheck, IconChevronDown, IconMapPin, IconSearch, IconTrash, IconX } from "./Icons.jsx";
+
+function ItemThumb({ src, alt }) {
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) return null;
+  return (
+    <img
+      src={src}
+      alt={alt || ""}
+      className="item-thumb"
+      loading="lazy"
+      onError={() => setBroken(true)}
+    />
+  );
+}
 
 export function GroceryListView({
   items,
   store,
   storeAisles,
   overrides,
+  searchQuery = "",
+  onSearchQueryChange,
   onToggleItem,
   onEditItem,
   onQuickAdd,
@@ -16,14 +33,24 @@ export function GroceryListView({
 }) {
   const [cartExpanded, setCartExpanded] = useState(true);
 
-  const unchecked = (items || []).filter((i) => !i.checked);
-  const checked = (items || [])
+  const hasAnyItems = (items || []).length > 0;
+  const isFiltering = Boolean(String(searchQuery || "").trim());
+
+  const filteredItems = useMemo(
+    () => filterListItems(items, searchQuery, storeAisles, overrides, store?.id),
+    [items, searchQuery, storeAisles, overrides, store?.id]
+  );
+
+  const unchecked = filteredItems.filter((i) => !i.checked);
+  const checked = filteredItems
     .filter((i) => i.checked)
     .sort((a, b) => new Date(b.checked_at || 0).getTime() - new Date(a.checked_at || 0).getTime());
 
   const groups = groupItemsByStorePath(unchecked, storeAisles, overrides, store?.id);
+  const checkedGroups = groupItemsByStorePath(checked, storeAisles, overrides, store?.id);
+  const checkedFlat = checkedGroups.flatMap((g) => g.items);
 
-  if (unchecked.length === 0 && checked.length === 0) {
+  if (!hasAnyItems && !isFiltering) {
     return (
       <section className="empty-state">
         <div className="empty-icon" aria-hidden="true">🛒</div>
@@ -50,7 +77,50 @@ export function GroceryListView({
 
   return (
     <div className="list-content">
-      {unchecked.length === 0 && checked.length > 0 && (
+      {/* Compact real-time search bar */}
+      <div className="list-search-bar">
+        <IconSearch size={16} />
+        <input
+          type="text"
+          className="list-search-input"
+          placeholder="Search items, area, or spot…"
+          value={searchQuery}
+          onChange={(e) => onSearchQueryChange?.(e.target.value)}
+          aria-label="Search grocery list"
+        />
+        {isFiltering && (
+          <>
+            <span className="search-count-pill">
+              {filteredItems.length === 0
+                ? "No matches"
+                : `${filteredItems.length} ${filteredItems.length === 1 ? "match" : "matches"}`}
+            </span>
+            <button
+              type="button"
+              className="search-clear-btn"
+              onClick={() => onSearchQueryChange?.("")}
+              aria-label="Clear search"
+            >
+              <IconX size={15} />
+            </button>
+          </>
+        )}
+      </div>
+
+      {isFiltering && filteredItems.length === 0 && (
+        <div className="search-empty-state">
+          <p>No items match “{searchQuery.trim()}”</p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => onSearchQueryChange?.("")}
+          >
+            Clear search
+          </button>
+        </div>
+      )}
+
+      {!isFiltering && unchecked.length === 0 && checked.length > 0 && (
         <div className="all-done-banner">
           <span className="all-done-check" aria-hidden="true"><IconCheck size={18} /></span>
           <div>
@@ -68,39 +138,52 @@ export function GroceryListView({
             <span className="aisle-count">{group.items.length}</span>
           </div>
           <div className="aisle-card">
-            {group.items.map((item, idx) => (
-              <div key={item.id} className={`item-row ${idx > 0 ? "with-divider" : ""}`}>
-                <button
-                  type="button"
-                  className="check-btn"
-                  onClick={() => onToggleItem(item)}
-                  aria-label={`Check off ${item.name}`}
-                >
-                  <span className="check-circle" />
-                </button>
-                <button
-                  type="button"
-                  className="item-body"
-                  onClick={() => onEditItem(item, group.aisle.id)}
-                >
-                  <div className="item-title-line">
-                    <span className="item-name">{item.name}</span>
-                    {item.quantity && <span className="item-qty">{item.quantity}</span>}
-                  </div>
-                  {(item.note || item.barcode) && (
-                    <div className="item-sub">
-                      {item.note && <span>{item.note}</span>}
-                      {item.barcode && <span className="barcode-tag">Scanned</span>}
+            {group.items.map((item, idx) => {
+              const displaySpot = item.resolved_spot || item.spot || "";
+              const hasSub = Boolean(displaySpot || item.note || item.barcode);
+              return (
+                <div key={item.id} className={`item-row ${idx > 0 ? "with-divider" : ""}`}>
+                  <button
+                    type="button"
+                    className="check-btn"
+                    onClick={() => onToggleItem(item)}
+                    aria-label={`Check off ${item.name}`}
+                  >
+                    <span className="check-circle" />
+                  </button>
+                  <button
+                    type="button"
+                    className="item-body"
+                    onClick={() => onEditItem(item, group.aisle.id, displaySpot)}
+                  >
+                    <ItemThumb src={item.image_url} alt={item.name} />
+                    <div className="item-text-col">
+                      <div className="item-title-line">
+                        <span className="item-name">{item.name}</span>
+                        {item.quantity && <span className="item-qty">{item.quantity}</span>}
+                      </div>
+                      {hasSub && (
+                        <div className="item-sub">
+                          {displaySpot && (
+                            <span className="spot-pill">
+                              <IconMapPin size={11} />
+                              <span>{displaySpot}</span>
+                            </span>
+                          )}
+                          {item.note && <span className="item-note-text">{item.note}</span>}
+                          {item.barcode && <span className="barcode-tag">Scanned</span>}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </button>
-              </div>
-            ))}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </section>
       ))}
 
-      {checked.length > 0 && (
+      {checkedFlat.length > 0 && (
         <section className="cart-section">
           <div className="cart-header">
             <button
@@ -112,7 +195,7 @@ export function GroceryListView({
               <span className={`chevron ${cartExpanded ? "open" : ""}`}>
                 <IconChevronDown size={17} />
               </span>
-              <span>In Cart ({checked.length})</span>
+              <span>In Cart ({checkedFlat.length})</span>
             </button>
             <div className="cart-actions">
               <button type="button" className="text-btn" onClick={onUncheckAll}>
@@ -127,7 +210,7 @@ export function GroceryListView({
 
           {cartExpanded && (
             <div className="aisle-card cart-card">
-              {checked.map((item, idx) => (
+              {checkedFlat.map((item, idx) => (
                 <div key={item.id} className={`item-row checked ${idx > 0 ? "with-divider" : ""}`}>
                   <button
                     type="button"
@@ -142,11 +225,14 @@ export function GroceryListView({
                   <button
                     type="button"
                     className="item-body"
-                    onClick={() => onEditItem(item, null)}
+                    onClick={() => onEditItem(item, item.resolved_aisle_id || null, item.resolved_spot || item.spot || "")}
                   >
-                    <div className="item-title-line">
-                      <span className="item-name">{item.name}</span>
-                      {item.quantity && <span className="item-qty">{item.quantity}</span>}
+                    <ItemThumb src={item.image_url} alt={item.name} />
+                    <div className="item-text-col">
+                      <div className="item-title-line">
+                        <span className="item-name">{item.name}</span>
+                        {item.quantity && <span className="item-qty">{item.quantity}</span>}
+                      </div>
                     </div>
                   </button>
                 </div>

@@ -38,7 +38,8 @@ export default function App() {
   const [tab, setTab] = useState("list"); // list | path | family
   const [scannerOpen, setScannerOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState(null); // { item, aisleId }
+  const [editingItem, setEditingItem] = useState(null); // { item, aisleId, spot }
+  const [searchQuery, setSearchQuery] = useState("");
   const [newStoreModalOpen, setNewStoreModalOpen] = useState(false);
   const [pendingJoinCode, setPendingJoinCode] = useState("");
   const [toast, setToast] = useState("");
@@ -182,6 +183,7 @@ export default function App() {
   const checkedCount = listItems.filter((i) => i.checked).length;
 
   function setActiveList(id) {
+    setSearchQuery("");
     if (isCloud) setActiveCloudListId(id);
     else setLocalState((s) => ({ ...s, activeListId: id }));
   }
@@ -193,10 +195,24 @@ export default function App() {
 
   // --- Mutations (work seamlessly in both Local and Cloud modes) ---
 
-  async function handleAddItem({ name, quantity = "", note = "", category_key, barcode = null }) {
+  async function handleAddItem({
+    name,
+    quantity = "",
+    note = "",
+    category_key,
+    barcode = null,
+    aisleId = null,
+    spot = "",
+    image_url = null,
+    rememberArea = false,
+  }) {
     if (!activeList) return;
     const cat = category_key || categorizeItem(name);
-    const aisle = resolveAisleForItem({ name, category_key: cat }, storeAisles, data.overrides, activeStore?.id);
+    const trimmedSpot = String(spot || "").trim();
+    const chosenAisle = aisleId ? storeAisles.find((a) => a.id === aisleId) : null;
+    const aisle =
+      chosenAisle || resolveAisleForItem({ name, category_key: cat }, storeAisles, data.overrides, activeStore?.id);
+    const targetAisleId = chosenAisle?.id || aisle?.id || null;
 
     if (isCloud) {
       const tempId = uid();
@@ -207,6 +223,8 @@ export default function App() {
         name,
         quantity,
         note,
+        spot: trimmedSpot || null,
+        image_url: image_url || null,
         category_key: cat,
         barcode,
         checked: false,
@@ -223,6 +241,8 @@ export default function App() {
           name,
           quantity,
           note,
+          spot: trimmedSpot || null,
+          image_url: image_url || null,
           category_key: cat,
           barcode,
           checked: false,
@@ -238,6 +258,27 @@ export default function App() {
           prev ? { ...prev, items: prev.items.map((it) => (it.id === tempId ? inserted : it)) } : prev
         );
       }
+
+      if (rememberArea && targetAisleId && activeStore) {
+        try {
+          const saved = await upsertItemStoreOverride({
+            householdId: activeHouseholdId,
+            storeId: activeStore.id,
+            itemName: name,
+            aisleId: targetAisleId,
+            spot: trimmedSpot || null,
+          });
+          setCloudState((prev) => {
+            if (!prev) return prev;
+            const others = prev.overrides.filter(
+              (o) => !(o.store_id === saved.store_id && o.item_key === saved.item_key)
+            );
+            return { ...prev, overrides: [...others, saved] };
+          });
+        } catch {
+          // Non-fatal
+        }
+      }
     } else {
       const item = {
         id: uid(),
@@ -245,16 +286,37 @@ export default function App() {
         name,
         quantity,
         note,
+        spot: trimmedSpot,
+        image_url: image_url || null,
         category_key: cat,
         barcode,
         checked: false,
         checked_at: null,
         created_at: new Date().toISOString(),
       };
-      setLocalState((prev) => ({ ...prev, items: [...prev.items, item] }));
+      setLocalState((prev) => {
+        let overrides = prev.overrides;
+        if (rememberArea && targetAisleId && activeStore) {
+          const key = normalizeItemKey(name);
+          overrides = [
+            ...overrides.filter(
+              (o) => !(o.store_id === activeStore.id && normalizeItemKey(o.item_key) === key)
+            ),
+            {
+              id: uid(),
+              store_id: activeStore.id,
+              item_key: key,
+              aisle_id: targetAisleId,
+              spot: trimmedSpot || null,
+              updated_at: new Date().toISOString(),
+            },
+          ];
+        }
+        return { ...prev, items: [...prev.items, item], overrides };
+      });
     }
 
-    showToast(aisle ? `Added to ${aisle.name}` : `Added ${name}`);
+    showToast(aisle ? `Added to ${aisle.name}${trimmedSpot ? ` · ${trimmedSpot}` : ""}` : `Added ${name}`);
   }
 
   async function handleToggleItem(item) {
@@ -289,19 +351,31 @@ export default function App() {
     }
   }
 
-  async function handleSaveItemEdit({ id, name, quantity, note, aisleId, rememberForStore }) {
+  async function handleSaveItemEdit({
+    id,
+    name,
+    quantity,
+    note,
+    spot = "",
+    image_url = null,
+    aisleId,
+    rememberForStore,
+  }) {
+    const trimmedSpot = String(spot || "").trim();
     if (isCloud) {
       setCloudState((prev) =>
         prev
           ? {
               ...prev,
-              items: prev.items.map((it) => (it.id === id ? { ...it, name, quantity, note } : it)),
+              items: prev.items.map((it) =>
+                it.id === id ? { ...it, name, quantity, note, spot: trimmedSpot || null, image_url } : it
+              ),
             }
           : prev
       );
       const { error } = await supabase
         .from("list_items")
-        .update({ name, quantity, note })
+        .update({ name, quantity, note, spot: trimmedSpot || null, image_url })
         .eq("id", id);
       if (error) showToast(error.message);
 
@@ -312,6 +386,7 @@ export default function App() {
             storeId: activeStore.id,
             itemName: name,
             aisleId,
+            spot: trimmedSpot || null,
           });
           setCloudState((prev) => {
             if (!prev) return prev;
@@ -320,9 +395,9 @@ export default function App() {
             );
             return { ...prev, overrides: [...others, saved] };
           });
-          showToast(`Remembered aisle for ${activeStore.name}`);
+          showToast(`Remembered area for ${activeStore.name}`);
         } catch (err) {
-          showToast(err?.message || "Could not save aisle override");
+          showToast(err?.message || "Could not save area override");
         }
       }
     } else {
@@ -332,17 +407,26 @@ export default function App() {
           const key = normalizeItemKey(name);
           overrides = [
             ...overrides.filter((o) => !(o.store_id === activeStore.id && normalizeItemKey(o.item_key) === key)),
-            { id: uid(), store_id: activeStore.id, item_key: key, aisle_id: aisleId, updated_at: new Date().toISOString() },
+            {
+              id: uid(),
+              store_id: activeStore.id,
+              item_key: key,
+              aisle_id: aisleId,
+              spot: trimmedSpot || null,
+              updated_at: new Date().toISOString(),
+            },
           ];
         }
         return {
           ...prev,
-          items: prev.items.map((it) => (it.id === id ? { ...it, name, quantity, note } : it)),
+          items: prev.items.map((it) =>
+            it.id === id ? { ...it, name, quantity, note, spot: trimmedSpot, image_url } : it
+          ),
           overrides,
         };
       });
       if (aisleId && rememberForStore && activeStore) {
-        showToast(`Remembered aisle for ${activeStore.name}`);
+        showToast(`Remembered area for ${activeStore.name}`);
       }
     }
   }
@@ -635,7 +719,18 @@ export default function App() {
 
   // --- Barcode Scan Add & Remember ---
 
-  async function handleAddScannedProduct({ barcode, product_name, brand, quantity, aisleId, category_key, rememberBarcode }) {
+  async function handleAddScannedProduct({
+    barcode,
+    product_name,
+    brand,
+    quantity,
+    spot = "",
+    image_url = null,
+    aisleId,
+    category_key,
+    rememberBarcode,
+  }) {
+    const trimmedSpot = String(spot || "").trim();
     if (rememberBarcode && barcode) {
       if (isCloud) {
         try {
@@ -646,6 +741,7 @@ export default function App() {
             brand,
             default_quantity: quantity,
             category_key,
+            image_url: image_url || null,
           });
           setCloudState((prev) => {
             if (!prev) return prev;
@@ -661,7 +757,16 @@ export default function App() {
           return {
             ...prev,
             barcodes: [
-              { id: uid(), barcode, product_name, brand, default_quantity: quantity, category_key, created_at: new Date().toISOString() },
+              {
+                id: uid(),
+                barcode,
+                product_name,
+                brand,
+                default_quantity: quantity,
+                category_key,
+                image_url: image_url || null,
+                created_at: new Date().toISOString(),
+              },
               ...rest,
             ],
           };
@@ -669,44 +774,16 @@ export default function App() {
       }
     }
 
-    // Remember aisle override for this store too if chosen
-    if (aisleId && activeStore) {
-      if (isCloud) {
-        try {
-          const saved = await upsertItemStoreOverride({
-            householdId: activeHouseholdId,
-            storeId: activeStore.id,
-            itemName: product_name,
-            aisleId,
-          });
-          setCloudState((prev) => {
-            if (!prev) return prev;
-            const others = prev.overrides.filter(
-              (o) => !(o.store_id === saved.store_id && o.item_key === saved.item_key)
-            );
-            return { ...prev, overrides: [...others, saved] };
-          });
-        } catch {
-          // Non-fatal
-        }
-      } else {
-        const key = normalizeItemKey(product_name);
-        setLocalState((prev) => ({
-          ...prev,
-          overrides: [
-            ...prev.overrides.filter((o) => !(o.store_id === activeStore.id && normalizeItemKey(o.item_key) === key)),
-            { id: uid(), store_id: activeStore.id, item_key: key, aisle_id: aisleId, updated_at: new Date().toISOString() },
-          ],
-        }));
-      }
-    }
-
     await handleAddItem({
       name: product_name,
       quantity,
       note: brand || "",
+      spot: trimmedSpot,
+      image_url: image_url || null,
       category_key,
       barcode,
+      aisleId: aisleId || null,
+      rememberArea: Boolean(aisleId),
     });
   }
 
@@ -814,19 +891,28 @@ export default function App() {
         {tab === "list" && (
           <>
             <AddItemBar
+              store={activeStore}
               storeAisles={storeAisles}
               overrides={data.overrides}
               storeId={activeStore?.id}
+              allItems={data.items}
+              customBarcodes={data.barcodes}
+              isCloud={isCloud}
+              householdId={activeHouseholdId}
+              supabaseClient={supabase}
               onAddItem={handleAddItem}
               onOpenScanner={() => setScannerOpen(true)}
+              onNotify={showToast}
             />
             <GroceryListView
               items={listItems}
               store={activeStore}
               storeAisles={storeAisles}
               overrides={data.overrides}
+              searchQuery={searchQuery}
+              onSearchQueryChange={setSearchQuery}
               onToggleItem={handleToggleItem}
-              onEditItem={(item, aisleId) => setEditingItem({ item, aisleId })}
+              onEditItem={(item, aisleId, spot) => setEditingItem({ item, aisleId, spot })}
               onQuickAdd={handleAddItem}
               onClearChecked={handleClearChecked}
               onUncheckAll={handleUncheckAll}
@@ -903,8 +989,12 @@ export default function App() {
         <ItemEditorSheet
           item={editingItem.item}
           currentAisleId={editingItem.aisleId}
+          currentSpot={editingItem.spot || ""}
           store={activeStore}
           storeAisles={storeAisles}
+          isCloud={isCloud}
+          householdId={activeHouseholdId}
+          supabaseClient={supabase}
           onSave={handleSaveItemEdit}
           onDelete={handleDeleteItem}
           onClose={() => setEditingItem(null)}
@@ -917,6 +1007,9 @@ export default function App() {
           storeAisles={storeAisles}
           overrides={data.overrides}
           customBarcodes={data.barcodes}
+          isCloud={isCloud}
+          householdId={activeHouseholdId}
+          supabaseClient={supabase}
           onAddScannedProduct={handleAddScannedProduct}
           onClose={() => setScannerOpen(false)}
         />

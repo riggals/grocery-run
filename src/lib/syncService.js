@@ -1,5 +1,6 @@
 import { supabase } from "./supabaseClient.js";
 import { normalizeItemKey } from "./categorizer.js";
+import { migrateDataUrlIfNeeded } from "./imageUpload.js";
 
 function assertClient() {
   if (!supabase) {
@@ -83,32 +84,53 @@ export async function migrateLocalItemsToHousehold({ householdId, userId, target
   let migratedBarcodes = 0;
 
   if (targetListId && Array.isArray(localItems) && localItems.length > 0) {
-    const rows = localItems.map((item) => ({
-      list_id: targetListId,
-      household_id: householdId,
-      name: item.name,
-      quantity: item.quantity || "",
-      note: item.note || "",
-      category_key: item.category_key || "other",
-      barcode: item.barcode || null,
-      checked: Boolean(item.checked),
-      checked_at: item.checked ? item.checked_at || new Date().toISOString() : null,
-      added_by: userId,
-    }));
+    const rows = await Promise.all(
+      localItems.map(async (item) => {
+        const uploadedImageUrl = await migrateDataUrlIfNeeded({
+          imageUrl: item.image_url,
+          householdId,
+          supabaseClient: sb,
+        });
+        return {
+          list_id: targetListId,
+          household_id: householdId,
+          name: item.name,
+          quantity: item.quantity || "",
+          note: item.note || "",
+          spot: item.spot ? String(item.spot).trim() : null,
+          image_url: uploadedImageUrl,
+          category_key: item.category_key || "other",
+          barcode: item.barcode || null,
+          checked: Boolean(item.checked),
+          checked_at: item.checked ? item.checked_at || new Date().toISOString() : null,
+          added_by: userId,
+        };
+      })
+    );
     const { error } = await sb.from("list_items").insert(rows);
     if (error) throw error;
     migratedItems = rows.length;
   }
 
   if (Array.isArray(localBarcodes) && localBarcodes.length > 0) {
-    const bRows = localBarcodes.map((b) => ({
-      household_id: householdId,
-      barcode: b.barcode,
-      product_name: b.product_name,
-      brand: b.brand || "",
-      default_quantity: b.default_quantity || "",
-      category_key: b.category_key || "other",
-    }));
+    const bRows = await Promise.all(
+      localBarcodes.map(async (b) => {
+        const uploadedImageUrl = await migrateDataUrlIfNeeded({
+          imageUrl: b.image_url,
+          householdId,
+          supabaseClient: sb,
+        });
+        return {
+          household_id: householdId,
+          barcode: b.barcode,
+          product_name: b.product_name,
+          brand: b.brand || "",
+          default_quantity: b.default_quantity || "",
+          category_key: b.category_key || "other",
+          image_url: uploadedImageUrl,
+        };
+      })
+    );
     const { error } = await sb
       .from("custom_barcodes")
       .upsert(bRows, { onConflict: "household_id,barcode" });
@@ -150,28 +172,38 @@ export function subscribeHouseholdRealtime(householdId, onChange) {
   };
 }
 
-export async function upsertItemStoreOverride({ householdId, storeId, itemName, aisleId }) {
+export async function upsertItemStoreOverride({ householdId, storeId, itemName, aisleId, spot }) {
   const sb = assertClient();
   const itemKey = normalizeItemKey(itemName);
+  const payload = {
+    household_id: householdId,
+    store_id: storeId,
+    item_key: itemKey,
+    aisle_id: aisleId,
+    updated_at: new Date().toISOString(),
+  };
+  if (spot !== undefined) {
+    const trimmed = String(spot || "").trim();
+    payload.spot = trimmed || null;
+  }
   const { data, error } = await sb
     .from("item_store_aisles")
-    .upsert(
-      {
-        household_id: householdId,
-        store_id: storeId,
-        item_key: itemKey,
-        aisle_id: aisleId,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "household_id,store_id,item_key" }
-    )
+    .upsert(payload, { onConflict: "household_id,store_id,item_key" })
     .select()
     .single();
   if (error) throw error;
   return data;
 }
 
-export async function upsertCustomBarcode({ householdId, barcode, product_name, brand = "", default_quantity = "", category_key = "other" }) {
+export async function upsertCustomBarcode({
+  householdId,
+  barcode,
+  product_name,
+  brand = "",
+  default_quantity = "",
+  category_key = "other",
+  image_url = null,
+}) {
   const sb = assertClient();
   const { data, error } = await sb
     .from("custom_barcodes")
@@ -183,6 +215,7 @@ export async function upsertCustomBarcode({ householdId, barcode, product_name, 
         brand,
         default_quantity,
         category_key,
+        image_url: image_url || null,
       },
       { onConflict: "household_id,barcode" }
     )

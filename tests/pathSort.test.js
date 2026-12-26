@@ -78,3 +78,29 @@ describe("reordering and reversing store paths", () => {
     expect(rev.map((a) => a.position)).toEqual([0, 1, 2, 3]);
   });
 });
+
+describe("item-store area + spot override resolution", () => {
+  it("groups items with overridden aisle and remembered spot detail", async () => {
+    const { groupItemsByStorePath, resolveSpotForItem } = await import("../src/lib/pathSort.js");
+    const aisles = [
+      { id: "a-prod", store_id: "aldi", name: "Produce", position: 0, category_keys: ["produce"] },
+      { id: "a-dairy", store_id: "aldi", name: "Dairy", position: 1, category_keys: ["dairy"] },
+      { id: "a-finds", store_id: "aldi", name: "Aldi Finds", position: 2, category_keys: ["aldi_finds"] },
+    ];
+    const overrides = [
+      { store_id: "aldi", item_key: "maple syrup", aisle_id: "a-finds", spot: "Center aisle, left" },
+    ];
+    const items = [
+      { id: "1", name: "Maple Syrup", category_key: "other", spot: "", created_at: "2026-12-26T10:00:00Z" },
+      { id: "2", name: "Apples", category_key: "produce", spot: "Front bin", created_at: "2026-12-26T10:01:00Z" },
+    ];
+
+    expect(resolveSpotForItem(items[0], overrides, "aldi")).toBe("Center aisle, left");
+    expect(resolveSpotForItem(items[1], overrides, "aldi")).toBe("Front bin");
+
+    const groups = groupItemsByStorePath(items, aisles, overrides, "aldi");
+    expect(groups.map((g) => g.aisle.id)).toEqual(["a-prod", "a-finds"]);
+    expect(groups[0].items[0].resolved_spot).toBe("Front bin");
+    expect(groups[1].items[0].resolved_spot).toBe("Center aisle, left");
+  });
+});

@@ -55,6 +55,8 @@ export function createSeedState() {
     note: sample.note,
     category_key: sample.category_key,
     barcode: null,
+    spot: "",
+    image_url: null,
     checked: false,
     checked_at: null,
     created_at: new Date(baseTime + idx * 1000).toISOString(),

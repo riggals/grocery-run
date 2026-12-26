@@ -20,23 +20,34 @@ export function sortAisles(aisles) {
   return [...(aisles || [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
 }
 
+export function resolveOverrideForItem(item, overrides, storeId) {
+  const itemKey = normalizeItemKey(item?.name);
+  if (!itemKey || !overrides || overrides.length === 0) return null;
+  return (
+    overrides.find(
+      (o) =>
+        (!storeId || o.store_id === storeId) &&
+        normalizeItemKey(o.item_key) === itemKey
+    ) || null
+  );
+}
+
+export function resolveSpotForItem(item, overrides, storeId) {
+  const explicit = String(item?.spot || "").trim();
+  if (explicit) return explicit;
+  const override = resolveOverrideForItem(item, overrides, storeId);
+  return String(override?.spot || "").trim();
+}
+
 export function resolveAisleForItem(item, storeAisles, overrides, storeId) {
   const ordered = sortAisles(storeAisles);
   if (ordered.length === 0) return null;
 
-  const itemKey = normalizeItemKey(item?.name);
-
   // 1. Check explicit per-store override (item_store_aisles)
-  if (itemKey && overrides && overrides.length > 0) {
-    const match = overrides.find(
-      (o) =>
-        (!storeId || o.store_id === storeId) &&
-        normalizeItemKey(o.item_key) === itemKey
-    );
-    if (match) {
-      const overriddenAisle = ordered.find((a) => a.id === match.aisle_id);
-      if (overriddenAisle) return overriddenAisle;
-    }
+  const match = resolveOverrideForItem(item, overrides, storeId);
+  if (match) {
+    const overriddenAisle = ordered.find((a) => a.id === match.aisle_id);
+    if (overriddenAisle) return overriddenAisle;
   }
 
   // 2. Match via aisle.category_keys
@@ -75,8 +86,13 @@ export function groupItemsByStorePath(items, storeAisles, overrides, storeId) {
 
   for (const item of items || []) {
     const aisle = resolveAisleForItem(item, ordered, overrides, storeId);
+    const resolvedSpot = resolveSpotForItem(item, overrides, storeId);
     if (aisle && groups.has(aisle.id)) {
-      groups.get(aisle.id).items.push({ ...item, resolved_aisle_id: aisle.id });
+      groups.get(aisle.id).items.push({
+        ...item,
+        resolved_aisle_id: aisle.id,
+        resolved_spot: resolvedSpot,
+      });
     } else {
       if (!unmapped) {
         unmapped = {
@@ -84,7 +100,11 @@ export function groupItemsByStorePath(items, storeAisles, overrides, storeId) {
           items: [],
         };
       }
-      unmapped.items.push({ ...item, resolved_aisle_id: "__other__" });
+      unmapped.items.push({
+        ...item,
+        resolved_aisle_id: "__other__",
+        resolved_spot: resolvedSpot,
+      });
     }
   }
 

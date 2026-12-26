@@ -1,8 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import { lookupBarcode, normalizeBarcode } from "../lib/barcode.js";
-import { resolveAisleForItem, sortAisles, guessCategoryForAisle } from "../lib/pathSort.js";
+import {
+  resolveAisleForItem,
+  resolveSpotForItem,
+  sortAisles,
+  guessCategoryForAisle,
+} from "../lib/pathSort.js";
 import { categorizeItem } from "../lib/categorizer.js";
-import { IconX, IconBarcode, IconCheck } from "./Icons.jsx";
+import { processAndStoreItemImage } from "../lib/imageUpload.js";
+import { AreaPicker } from "./AreaPicker.jsx";
+import { IconBarcode, IconCamera, IconCheck, IconImage, IconX } from "./Icons.jsx";
 
 const SUPPORTED_FORMATS = ["upc_a", "upc_e", "ean_13", "ean_8", "code_128"];
 
@@ -11,6 +18,9 @@ export function BarcodeScannerSheet({
   storeAisles,
   overrides,
   customBarcodes,
+  isCloud = false,
+  householdId = null,
+  supabaseClient = null,
   onAddScannedProduct,
   onClose,
 }) {
@@ -18,6 +28,8 @@ export function BarcodeScannerSheet({
   const streamRef = useRef(null);
   const html5ScannerRef = useRef(null);
   const handledRef = useRef(false);
+  const cameraInputRef = useRef(null);
+  const libraryInputRef = useRef(null);
 
   const [manualCode, setManualCode] = useState("");
   const [scanState, setScanState] = useState("idle"); // idle | camera | looking_up | confirm | error
@@ -29,6 +41,9 @@ export function BarcodeScannerSheet({
   const [productName, setProductName] = useState("");
   const [brand, setBrand] = useState("");
   const [quantity, setQuantity] = useState("");
+  const [spot, setSpot] = useState("");
+  const [imageUrl, setImageUrl] = useState(null);
+  const [imageBusy, setImageBusy] = useState(false);
   const [aisleId, setAisleId] = useState(storeAisles?.[0]?.id || "");
   const [rememberBarcode, setRememberBarcode] = useState(true);
   const [sourceLabel, setSourceLabel] = useState("");
@@ -66,6 +81,7 @@ export function BarcodeScannerSheet({
       setProductName(p.product_name || "");
       setBrand(p.brand || "");
       setQuantity(p.default_quantity || "");
+      setImageUrl(p.image_url || null);
       setSourceLabel(res.source === "saved" ? "Saved in your household" : "Open Food Facts");
       const matched = resolveAisleForItem(
         { name: p.product_name, category_key: p.category_key },
@@ -74,6 +90,7 @@ export function BarcodeScannerSheet({
         store?.id
       );
       setAisleId(matched?.id || orderedAisles[0]?.id || "");
+      setSpot(resolveSpotForItem({ name: p.product_name }, overrides, store?.id));
       setLookupMessage("");
       setScanState("confirm");
     } else if (res.status === "invalid") {
@@ -84,6 +101,8 @@ export function BarcodeScannerSheet({
       setProductName("");
       setBrand("");
       setQuantity("");
+      setImageUrl(null);
+      setSpot("");
       setSourceLabel("New / store-brand item");
       setAisleId(orderedAisles[0]?.id || "");
       setLookupMessage(
@@ -150,7 +169,6 @@ export function BarcodeScannerSheet({
           return;
         } catch (err) {
           if (cancelled) return;
-          // Fall through to html5-qrcode or message
           if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
             setCameraStatus("Camera permission denied. Enter the barcode manually below.");
             setScanState("idle");
@@ -203,6 +221,26 @@ export function BarcodeScannerSheet({
     };
   }, []);
 
+  async function handlePhotoSelected(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImageBusy(true);
+    try {
+      const res = await processAndStoreItemImage({
+        file,
+        isCloud,
+        householdId,
+        supabaseClient,
+      });
+      setImageUrl(res.imageUrl);
+    } catch (err) {
+      setLookupMessage(err?.message || "Could not attach photo");
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
   function handleManualSubmit(e) {
     e.preventDefault();
     if (!manualCode.trim()) return;
@@ -220,6 +258,8 @@ export function BarcodeScannerSheet({
       product_name: trimmed,
       brand: brand.trim(),
       quantity: quantity.trim(),
+      spot: spot.trim(),
+      image_url: imageUrl || null,
       aisleId,
       category_key: derivedCat === "other" ? categorizeItem(trimmed) : derivedCat,
       rememberBarcode,
@@ -283,6 +323,73 @@ export function BarcodeScannerSheet({
             </div>
             {lookupMessage && <div className="notice-box info">{lookupMessage}</div>}
 
+            {/* Product photo preview & capture */}
+            <div className="editor-photo-card">
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only-input"
+                onChange={handlePhotoSelected}
+              />
+              <input
+                ref={libraryInputRef}
+                type="file"
+                accept="image/*"
+                className="sr-only-input"
+                onChange={handlePhotoSelected}
+              />
+              {imageUrl ? (
+                <div className="editor-photo-preview-wrap">
+                  <img src={imageUrl} alt={productName || "Scanned product"} className="editor-photo-preview" />
+                  <div className="editor-photo-btns">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => cameraInputRef.current?.click()}
+                      disabled={imageBusy}
+                    >
+                      <IconCamera size={15} />
+                      <span>Replace</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger-outline btn-sm"
+                      onClick={() => setImageUrl(null)}
+                      disabled={imageBusy}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="editor-photo-empty">
+                  <span className="editor-photo-label">Product photo (optional)</span>
+                  <div className="editor-photo-btns">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => cameraInputRef.current?.click()}
+                      disabled={imageBusy}
+                    >
+                      <IconCamera size={15} />
+                      <span>{imageBusy ? "Saving…" : "Snap Photo"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => libraryInputRef.current?.click()}
+                      disabled={imageBusy}
+                    >
+                      <IconImage size={15} />
+                      <span>Library</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <label className="field">
               <span>Product name</span>
               <input
@@ -322,19 +429,27 @@ export function BarcodeScannerSheet({
               </label>
             </div>
 
-            <label className="field">
-              <span>Aisle at {store?.name || "this store"}</span>
-              <select
-                className="text-input"
+            <div className="field">
+              <span>Area at {store?.name || "this store"}</span>
+              <AreaPicker
+                aisles={orderedAisles}
                 value={aisleId}
-                onChange={(e) => setAisleId(e.target.value)}
-              >
-                {orderedAisles.map((a, idx) => (
-                  <option key={a.id} value={a.id}>
-                    {idx + 1}. {a.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setAisleId}
+                storeName={store?.name}
+                label={`Area at ${store?.name || "this store"}`}
+              />
+            </div>
+
+            <label className="field">
+              <span>Spot / location detail (optional)</span>
+              <input
+                type="text"
+                className="text-input"
+                placeholder="e.g. Back wall, Top shelf, End cap"
+                value={spot}
+                onChange={(e) => setSpot(e.target.value)}
+                maxLength={80}
+              />
             </label>
 
             <label className="checkbox-row">
@@ -343,14 +458,14 @@ export function BarcodeScannerSheet({
                 checked={rememberBarcode}
                 onChange={(e) => setRememberBarcode(e.target.checked)}
               />
-              <span>Remember this barcode for instant future scans</span>
+              <span>Remember this barcode &amp; photo for instant future scans</span>
             </label>
 
             <div className="sheet-actions">
               <button type="button" className="btn btn-secondary" onClick={onClose}>
                 Cancel
               </button>
-              <button type="submit" className="btn btn-primary" disabled={!productName.trim()}>
+              <button type="submit" className="btn btn-primary" disabled={!productName.trim() || imageBusy}>
                 <IconCheck size={16} />
                 <span>Add &amp; Remember</span>
               </button>

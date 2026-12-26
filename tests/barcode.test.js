@@ -31,6 +31,7 @@ describe("parseOpenFoodFactsResponse", () => {
       brand: "Friendly Farms",
       default_quantity: "1 gal",
       category_key: "dairy",
+      image_url: null,
       source: "openfoodfacts",
     });
   });
@@ -77,5 +78,71 @@ describe("lookupBarcode", () => {
     expect(res.status).toBe("found");
     expect(res.source).toBe("openfoodfacts");
     expect(res.product.category_key).toBe("snacks");
+  });
+});
+
+describe("Open Food Facts image extraction", () => {
+  it("prefers image_front_small_url, falls back to image_small_url then image_url, and upgrades http", async () => {
+    const { extractOpenFoodFactsImage, parseOpenFoodFactsResponse, lookupBarcode } = await import("../src/lib/barcode.js");
+
+    expect(
+      extractOpenFoodFactsImage({
+        image_front_small_url: "https://images.openfoodfacts.org/front.jpg",
+        image_small_url: "https://images.openfoodfacts.org/small.jpg",
+        image_url: "https://images.openfoodfacts.org/full.jpg",
+      })
+    ).toBe("https://images.openfoodfacts.org/front.jpg");
+
+    expect(
+      extractOpenFoodFactsImage({
+        image_small_url: "http://images.openfoodfacts.org/small.jpg",
+        image_url: "https://images.openfoodfacts.org/full.jpg",
+      })
+    ).toBe("https://images.openfoodfacts.org/small.jpg");
+
+    expect(
+      extractOpenFoodFactsImage({
+        image_url: "https://images.openfoodfacts.org/full.jpg",
+      })
+    ).toBe("https://images.openfoodfacts.org/full.jpg");
+
+    expect(extractOpenFoodFactsImage({ image_url: "javascript:alert(1)" })).toBeNull();
+
+    const parsed = parseOpenFoodFactsResponse("012345678905", {
+      status: 1,
+      product: {
+        product_name: "Organic Whole Milk",
+        brands: "Horizon",
+        quantity: "1 gal",
+        categories_tags: ["en:milks"],
+        image_front_small_url: "https://images.openfoodfacts.org/milk.jpg",
+      },
+    });
+    expect(parsed.image_url).toBe("https://images.openfoodfacts.org/milk.jpg");
+
+    let fetchedUrl = "";
+    await lookupBarcode("012345678905", [], {
+      fetchFn: async (url) => {
+        fetchedUrl = url;
+        return { ok: false };
+      },
+    });
+    expect(fetchedUrl).toContain("image_front_small_url");
+    expect(fetchedUrl).toContain("image_small_url");
+    expect(fetchedUrl).toContain("image_url");
+  });
+
+  it("returns saved barcode image_url without network fetch", async () => {
+    const { lookupBarcode } = await import("../src/lib/barcode.js");
+    const res = await lookupBarcode("041498182342", [
+      {
+        barcode: "041498182342",
+        product_name: "Friendly Farms Milk",
+        image_url: "https://example.com/ff-milk.jpg",
+      },
+    ]);
+    expect(res.status).toBe("found");
+    expect(res.source).toBe("saved");
+    expect(res.product.image_url).toBe("https://example.com/ff-milk.jpg");
   });
 });
