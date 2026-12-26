@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { lookupBarcode, normalizeBarcode } from "../lib/barcode.js";
 import {
   resolveAisleForItem,
@@ -196,7 +197,7 @@ export function BarcodeScannerSheet({
         html5ScannerRef.current = scanner;
         await scanner.start(
           { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 250, height: 140 } },
+          { fps: 10, qrbox: (w, h) => ({ width: Math.max(50, Math.min(250, Math.floor(w * 0.72))), height: Math.max(50, Math.min(140, Math.floor(h * 0.46))) }) },
           (decodedText) => {
             handleBarcodeDetected(decodedText);
           },
@@ -268,9 +269,9 @@ export function BarcodeScannerSheet({
     onClose();
   }
 
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="sheet scanner-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Barcode scanner">
+  const modal = (
+    <div className="modal-backdrop scanner-backdrop" onClick={onClose}>
+      <div className="sheet scanner-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Barcode scanner">
         <div className="sheet-header">
           <div className="scanner-title">
             <IconBarcode size={20} />
@@ -476,4 +477,6 @@ export function BarcodeScannerSheet({
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 }
