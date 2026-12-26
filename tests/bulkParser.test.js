@@ -63,9 +63,10 @@ describe("parseBulkInput", () => {
     expect(items[1].name).toBe("Apples");
   });
 
-  it("parses the built-in recipe sample cleanly", () => {
+  it("parses the built-in recipe sample cleanly and skips heading lines", () => {
     const items = parseBulkInput(SAMPLE_RECIPE_TEXT);
-    expect(items.length).toBeGreaterThanOrEqual(8);
+    expect(items).toHaveLength(9);
+    expect(items.some((i) => /ingredients/i.test(i.name))).toBe(false);
     expect(items.some((i) => i.category_key === "meat")).toBe(true);
     expect(items.some((i) => i.category_key === "produce")).toBe(true);
     expect(items.some((i) => i.category_key === "cheese")).toBe(true);

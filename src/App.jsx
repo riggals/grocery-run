@@ -147,6 +147,9 @@ export default function App() {
         else if (scannerOpen) setScannerOpen(false);
         else if (shareOpen) setShareOpen(false);
         else if (searchQuery) setSearchQuery("");
+        else if (document.activeElement && typeof document.activeElement.blur === "function") {
+          document.activeElement.blur();
+        }
         return;
       }
       const tag = (e.target?.tagName || "").toLowerCase();

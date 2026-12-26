@@ -70,7 +70,7 @@ function parseSingleIngredientLine(rawLine) {
     .replace(/^["“'‘]+|["”'’]+$/g, "")
     .trim();
 
-  if (!cleaned || SECTION_HEADER_RE.test(cleaned)) return null;
+  if (!cleaned || SECTION_HEADER_RE.test(cleaned) || /:$/.test(cleaned)) return null;
 
   // Split trailing prep note after a comma on ingredient lines (e.g. "2 cloves garlic, minced")
   let note = "";
