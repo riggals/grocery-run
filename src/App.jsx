@@ -26,6 +26,7 @@ import { ItemEditorSheet } from "./components/ItemEditorSheet.jsx";
 import { StorePathEditor } from "./components/StorePathEditor.jsx";
 import { BarcodeScannerSheet } from "./components/BarcodeScannerSheet.jsx";
 import { ShareSheet } from "./components/ShareSheet.jsx";
+import { ErrorBoundary } from "./components/ErrorBoundary.jsx";
 import { FamilySyncPanel } from "./components/FamilySyncSheet.jsx";
 import { StaplesSheet } from "./components/StaplesSheet.jsx";
 import { BulkImportSheet } from "./components/BulkImportSheet.jsx";
@@ -1351,6 +1352,7 @@ export default function App() {
       )}
 
       {shareOpen && (
+        <ErrorBoundary variant="sheet" onReset={() => setShareOpen(false)}>
         <ShareSheet
           activeList={activeList}
           activeStore={activeStore}
@@ -1361,6 +1363,7 @@ export default function App() {
           onOpenFamily={() => setTab("family")}
           onClose={() => setShareOpen(false)}
         />
+        </ErrorBoundary>
       )}
 
       {recoveryOpen && (

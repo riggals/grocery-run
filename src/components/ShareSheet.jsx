@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { formatListAsText } from "../lib/shareFormat.js";
 import { IconX, IconCopy, IconShare, IconCheck } from "./Icons.jsx";
 
@@ -65,9 +66,9 @@ export function ShareSheet({
     copyValue(url || text, url ? setCopiedLink : setCopiedText);
   }
 
-  return (
+  const modal = (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Share grocery list">
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Share grocery list">
         <div className="sheet-header">
           <h2>Share</h2>
           <button type="button" className="sheet-close" onClick={onClose} aria-label="Close">
@@ -172,4 +173,6 @@ export function ShareSheet({
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 }
