@@ -7,6 +7,7 @@ import { parseBulkInput } from "./lib/bulkParser.js";
 import { parsePriceInput } from "./lib/price.js";
 import { buildStaplesCatalog } from "./lib/staples.js";
 import { createUndoSnapshot, mergeRestoredItems } from "./lib/undo.js";
+import { expandAisleInSet, toggleCollapsedSet } from "./lib/interactions.js";
 import { supabase, isSupabaseConfigured } from "./lib/supabaseClient.js";
 import {
   fetchMyHouseholds,
@@ -49,6 +50,7 @@ export default function App() {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null); // { item, aisleId, spot }
   const [searchQuery, setSearchQuery] = useState("");
+  const [collapsedAisles, setCollapsedAisles] = useState(() => new Set());
   const [newStoreModalOpen, setNewStoreModalOpen] = useState(false);
   const [pendingJoinCode, setPendingJoinCode] = useState("");
   const [toastState, setToastState] = useState(null); // { message, undoLabel?, onUndo? }
@@ -740,6 +742,157 @@ export default function App() {
     }
   }
 
+  const handleToggleAisleCollapsed = useCallback((aisleId) => {
+    setCollapsedAisles((prev) => toggleCollapsedSet(prev, aisleId));
+  }, []);
+
+  const handleExpandAisle = useCallback((aisleId) => {
+    setCollapsedAisles((prev) => expandAisleInSet(prev, aisleId));
+  }, []);
+
+  async function restoreStoreOverride(storeId, itemKey, itemName, previousOverride) {
+    if (!storeId || !itemKey) return;
+    if (isCloud) {
+      if (previousOverride) {
+        setCloudState((prev) => {
+          if (!prev) return prev;
+          const others = prev.overrides.filter(
+            (o) => !(o.store_id === storeId && normalizeItemKey(o.item_key) === itemKey)
+          );
+          return { ...prev, overrides: [...others, previousOverride] };
+        });
+        try {
+          await upsertItemStoreOverride({
+            householdId: activeHouseholdId,
+            storeId,
+            itemName,
+            aisleId: previousOverride.aisle_id,
+            spot: previousOverride.spot ?? null,
+            price: previousOverride.price ?? null,
+          });
+        } catch (err) {
+          showToast(err?.message || "Could not undo move");
+          reloadCloudData(activeHouseholdId);
+        }
+      } else {
+        setCloudState((prev) =>
+          prev
+            ? {
+                ...prev,
+                overrides: prev.overrides.filter(
+                  (o) => !(o.store_id === storeId && normalizeItemKey(o.item_key) === itemKey)
+                ),
+              }
+            : prev
+        );
+        const { error } = await supabase
+          .from("item_store_aisles")
+          .delete()
+          .eq("household_id", activeHouseholdId)
+          .eq("store_id", storeId)
+          .eq("item_key", itemKey);
+        if (error) {
+          showToast(error.message || "Could not undo move");
+          reloadCloudData(activeHouseholdId);
+        }
+      }
+    } else {
+      setLocalState((prev) => {
+        const others = prev.overrides.filter(
+          (o) => !(o.store_id === storeId && normalizeItemKey(o.item_key) === itemKey)
+        );
+        return {
+          ...prev,
+          overrides: previousOverride ? [...others, previousOverride] : others,
+        };
+      });
+    }
+  }
+
+  async function handleMoveItemToAisle(item, fromAisleId, targetAisleId) {
+    if (!item || !activeStore || !targetAisleId || targetAisleId === fromAisleId || targetAisleId === "__other__") {
+      return;
+    }
+    const targetAisle = storeAisles.find((a) => a.id === targetAisleId);
+    if (!targetAisle) return;
+
+    const storeId = activeStore.id;
+    const itemKey = normalizeItemKey(item.name);
+    const previousOverride =
+      data.overrides.find(
+        (o) => o.store_id === storeId && normalizeItemKey(o.item_key) === itemKey
+      ) || null;
+    const preservedSpot = previousOverride?.spot ?? item.spot ?? null;
+    const preservedPrice = previousOverride?.price ?? item.price ?? null;
+
+    if (isCloud) {
+      const optimisticOverride = {
+        id: previousOverride?.id || uid(),
+        household_id: activeHouseholdId,
+        store_id: storeId,
+        item_key: itemKey,
+        aisle_id: targetAisleId,
+        spot: preservedSpot,
+        price: preservedPrice,
+        updated_at: new Date().toISOString(),
+      };
+      setCloudState((prev) => {
+        if (!prev) return prev;
+        const others = prev.overrides.filter(
+          (o) => !(o.store_id === storeId && normalizeItemKey(o.item_key) === itemKey)
+        );
+        return { ...prev, overrides: [...others, optimisticOverride] };
+      });
+      try {
+        const saved = await upsertItemStoreOverride({
+          householdId: activeHouseholdId,
+          storeId,
+          itemName: item.name,
+          aisleId: targetAisleId,
+          spot: preservedSpot,
+          price: preservedPrice,
+        });
+        setCloudState((prev) => {
+          if (!prev) return prev;
+          const others = prev.overrides.filter(
+            (o) => !(o.store_id === saved.store_id && normalizeItemKey(o.item_key) === normalizeItemKey(saved.item_key))
+          );
+          return { ...prev, overrides: [...others, saved] };
+        });
+      } catch (err) {
+        showToast(err?.message || "Could not move item");
+        reloadCloudData(activeHouseholdId);
+        return;
+      }
+    } else {
+      setLocalState((prev) => {
+        const others = prev.overrides.filter(
+          (o) => !(o.store_id === storeId && normalizeItemKey(o.item_key) === itemKey)
+        );
+        return {
+          ...prev,
+          overrides: [
+            ...others,
+            {
+              id: previousOverride?.id || uid(),
+              store_id: storeId,
+              item_key: itemKey,
+              aisle_id: targetAisleId,
+              spot: preservedSpot,
+              price: preservedPrice,
+              updated_at: new Date().toISOString(),
+            },
+          ],
+        };
+      });
+    }
+
+    handleExpandAisle(targetAisleId);
+    showToast(`Moved "${item.name}" to ${targetAisle.name}`, {
+      onUndo: () => restoreStoreOverride(storeId, itemKey, item.name, previousOverride),
+    });
+  }
+
   async function handleClearChecked() {
     if (!activeList) return;
     const checkedItems = listItems.filter((i) => i.checked);
@@ -1217,7 +1370,12 @@ export default function App() {
               wakeLockActive={wakeLockActive}
               onSearchQueryChange={setSearchQuery}
               onToggleWakeLock={handleToggleWakeLock}
+              collapsedAisles={collapsedAisles}
               onToggleItem={handleToggleItem}
+              onDeleteItem={handleDeleteItem}
+              onMoveItemToAisle={handleMoveItemToAisle}
+              onToggleAisleCollapsed={handleToggleAisleCollapsed}
+              onExpandAisle={handleExpandAisle}
               isCloud={isCloud}
               householdId={activeHouseholdId}
               supabaseClient={supabase}
