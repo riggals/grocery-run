@@ -1,4 +1,5 @@
 import { groupItemsByStorePath } from "./pathSort.js";
+import { calculateCartTotals, formatPrice, getItemLineTotal } from "./price.js";
 
 export function formatListAsText({ listName, storeName, items, aisles, overrides, storeId, includeChecked = false }) {
   const filtered = (items || []).filter((item) => includeChecked || !item.checked);
@@ -16,10 +17,17 @@ export function formatListAsText({ listName, storeName, items, aisles, overrides
     for (const item of group.items) {
       const check = item.checked ? "[x]" : "[ ]";
       const qty = item.quantity ? ` (${item.quantity})` : "";
+      const lineTotal = getItemLineTotal(item);
+      const priceTag = lineTotal !== null ? ` · ${formatPrice(lineTotal)}` : "";
       const note = item.note ? ` — ${item.note}` : "";
-      lines.push(`${check} ${item.name}${qty}${note}`);
+      lines.push(`${check} ${item.name}${qty}${priceTag}${note}`);
     }
     lines.push("");
+  }
+
+  const totals = calculateCartTotals(filtered);
+  if (totals.hasAnyPrices) {
+    lines.push(`Estimated total: ${formatPrice(totals.estimatedTotal)}`);
   }
 
   return lines.join("\n").trim();

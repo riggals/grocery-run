@@ -3,6 +3,10 @@ import { loadLocalState, saveLocalState, uid } from "./lib/localStore.js";
 import { STORE_TEMPLATES, AISLE_COLORS } from "./lib/storeTemplates.js";
 import { categorizeItem, normalizeItemKey } from "./lib/categorizer.js";
 import { resolveAisleForItem, sortAisles } from "./lib/pathSort.js";
+import { parseBulkInput } from "./lib/bulkParser.js";
+import { parsePriceInput } from "./lib/price.js";
+import { buildStaplesCatalog } from "./lib/staples.js";
+import { createUndoSnapshot, mergeRestoredItems } from "./lib/undo.js";
 import { supabase, isSupabaseConfigured } from "./lib/supabaseClient.js";
 import {
   fetchMyHouseholds,
@@ -23,7 +27,9 @@ import { StorePathEditor } from "./components/StorePathEditor.jsx";
 import { BarcodeScannerSheet } from "./components/BarcodeScannerSheet.jsx";
 import { ShareSheet } from "./components/ShareSheet.jsx";
 import { FamilySyncPanel } from "./components/FamilySyncSheet.jsx";
-import { IconList, IconRoute, IconUsers, IconX } from "./components/Icons.jsx";
+import { StaplesSheet } from "./components/StaplesSheet.jsx";
+import { BulkImportSheet } from "./components/BulkImportSheet.jsx";
+import { IconList, IconRoute, IconUndo, IconUsers, IconX } from "./components/Icons.jsx";
 
 export default function App() {
   const [localState, setLocalState] = useState(() => loadLocalState());
@@ -38,23 +44,127 @@ export default function App() {
   const [tab, setTab] = useState("list"); // list | path | family
   const [scannerOpen, setScannerOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [staplesOpen, setStaplesOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null); // { item, aisleId, spot }
   const [searchQuery, setSearchQuery] = useState("");
   const [newStoreModalOpen, setNewStoreModalOpen] = useState(false);
   const [pendingJoinCode, setPendingJoinCode] = useState("");
-  const [toast, setToast] = useState("");
+  const [toastState, setToastState] = useState(null); // { message, undoLabel?, onUndo? }
+  const [wakeLockActive, setWakeLockActive] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryConfirm, setRecoveryConfirm] = useState("");
   const [recoveryError, setRecoveryError] = useState("");
 
   const toastTimerRef = useRef(null);
+  const wakeLockRef = useRef(null);
+  const wantWakeLockRef = useRef(false);
+  const addInputRef = useRef(null);
+  const searchInputRef = useRef(null);
 
-  const showToast = useCallback((msg) => {
-    setToast(msg);
+  const showToast = useCallback((msg, opts = {}) => {
+    const duration = opts.onUndo ? (opts.durationMs || 6000) : (opts.durationMs || 2400);
+    setToastState({
+      message: msg,
+      undoLabel: opts.undoLabel || (opts.onUndo ? "Undo" : null),
+      onUndo: opts.onUndo || null,
+    });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(""), 2400);
+    toastTimerRef.current = setTimeout(() => setToastState(null), duration);
   }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastState(null);
+  }, []);
+
+  // Screen Wake Lock API for hands-free shopping mode
+  const releaseWakeLock = useCallback(async () => {
+    wantWakeLockRef.current = false;
+    setWakeLockActive(false);
+    try {
+      await wakeLockRef.current?.release?.();
+    } catch {
+      // Ignore
+    }
+    wakeLockRef.current = null;
+  }, []);
+
+  const requestWakeLock = useCallback(async ({ silent = false } = {}) => {
+    if (typeof navigator === "undefined" || !("wakeLock" in navigator)) {
+      if (!silent) showToast("Stay Awake isn’t supported in this browser.");
+      return false;
+    }
+    try {
+      const sentinel = await navigator.wakeLock.request("screen");
+      wakeLockRef.current = sentinel;
+      wantWakeLockRef.current = true;
+      setWakeLockActive(true);
+      sentinel.addEventListener("release", () => {
+        if (wakeLockRef.current === sentinel) {
+          wakeLockRef.current = null;
+          setWakeLockActive(false);
+        }
+      });
+      return true;
+    } catch {
+      if (!silent) showToast("Couldn’t keep screen awake — check battery saver.");
+      return false;
+    }
+  }, [showToast]);
+
+  const handleToggleWakeLock = useCallback(async () => {
+    if (wakeLockActive) {
+      await releaseWakeLock();
+      showToast("Screen sleep restored");
+    } else {
+      const ok = await requestWakeLock();
+      if (ok) showToast("Screen will stay awake while shopping");
+    }
+  }, [wakeLockActive, releaseWakeLock, requestWakeLock, showToast]);
+
+  useEffect(() => {
+    function onVisibility() {
+      if (document.visibilityState === "visible" && wantWakeLockRef.current && !wakeLockRef.current) {
+        requestWakeLock({ silent: true });
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      wakeLockRef.current?.release?.().catch?.(() => {});
+    };
+  }, [requestWakeLock]);
+
+  // Desktop keyboard shortcuts: '/' focuses search, 'n' focuses Add Item, 'Escape' closes sheets
+  useEffect(() => {
+    function onKeyDown(e) {
+      if (e.key === "Escape") {
+        if (editingItem) setEditingItem(null);
+        else if (staplesOpen) setStaplesOpen(false);
+        else if (bulkOpen) setBulkOpen(false);
+        else if (scannerOpen) setScannerOpen(false);
+        else if (shareOpen) setShareOpen(false);
+        else if (searchQuery) setSearchQuery("");
+        return;
+      }
+      const tag = (e.target?.tagName || "").toLowerCase();
+      const isTyping = tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable;
+      if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (tab !== "list" || editingItem || staplesOpen || bulkOpen || scannerOpen || shareOpen) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        addInputRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [tab, editingItem, staplesOpen, bulkOpen, scannerOpen, shareOpen, searchQuery]);
 
   // Persist local mode whenever it changes
   useEffect(() => {
@@ -181,6 +291,18 @@ export default function App() {
 
   const remainingCount = listItems.filter((i) => !i.checked).length;
   const checkedCount = listItems.filter((i) => i.checked).length;
+  const staplesCount = useMemo(
+    () =>
+      buildStaplesCatalog({
+        items: data.items,
+        activeListItems: listItems,
+        customStaples: localState.staples || [],
+        overrides: data.overrides,
+        storeAisles,
+        storeId: activeStore?.id,
+      }).length,
+    [data.items, listItems, localState.staples, data.overrides, storeAisles, activeStore?.id]
+  );
 
   function setActiveList(id) {
     setSearchQuery("");
@@ -203,12 +325,16 @@ export default function App() {
     barcode = null,
     aisleId = null,
     spot = "",
+    price = null,
+    is_staple = false,
     image_url = null,
     rememberArea = false,
+    silent = false,
   }) {
-    if (!activeList) return;
+    if (!activeList) return null;
     const cat = category_key || categorizeItem(name);
     const trimmedSpot = String(spot || "").trim();
+    const parsedPrice = parsePriceInput(price);
     const chosenAisle = aisleId ? storeAisles.find((a) => a.id === aisleId) : null;
     const aisle =
       chosenAisle || resolveAisleForItem({ name, category_key: cat }, storeAisles, data.overrides, activeStore?.id);
@@ -224,6 +350,8 @@ export default function App() {
         quantity,
         note,
         spot: trimmedSpot || null,
+        price: parsedPrice,
+        is_staple: Boolean(is_staple),
         image_url: image_url || null,
         category_key: cat,
         barcode,
@@ -242,6 +370,8 @@ export default function App() {
           quantity,
           note,
           spot: trimmedSpot || null,
+          price: parsedPrice,
+          is_staple: Boolean(is_staple),
           image_url: image_url || null,
           category_key: cat,
           barcode,
@@ -253,13 +383,13 @@ export default function App() {
       if (error) {
         showToast(error.message);
         reloadCloudData(activeHouseholdId);
-      } else {
-        setCloudState((prev) =>
-          prev ? { ...prev, items: prev.items.map((it) => (it.id === tempId ? inserted : it)) } : prev
-        );
+        return null;
       }
+      setCloudState((prev) =>
+        prev ? { ...prev, items: prev.items.map((it) => (it.id === tempId ? inserted : it)) } : prev
+      );
 
-      if (rememberArea && targetAisleId && activeStore) {
+      if ((rememberArea || parsedPrice !== null) && targetAisleId && activeStore) {
         try {
           const saved = await upsertItemStoreOverride({
             householdId: activeHouseholdId,
@@ -267,6 +397,7 @@ export default function App() {
             itemName: name,
             aisleId: targetAisleId,
             spot: trimmedSpot || null,
+            price: parsedPrice !== null ? parsedPrice : undefined,
           });
           setCloudState((prev) => {
             if (!prev) return prev;
@@ -279,44 +410,154 @@ export default function App() {
           // Non-fatal
         }
       }
-    } else {
-      const item = {
-        id: uid(),
-        list_id: activeList.id,
-        name,
-        quantity,
-        note,
-        spot: trimmedSpot,
-        image_url: image_url || null,
-        category_key: cat,
-        barcode,
-        checked: false,
-        checked_at: null,
-        created_at: new Date().toISOString(),
-      };
-      setLocalState((prev) => {
-        let overrides = prev.overrides;
-        if (rememberArea && targetAisleId && activeStore) {
-          const key = normalizeItemKey(name);
-          overrides = [
-            ...overrides.filter(
-              (o) => !(o.store_id === activeStore.id && normalizeItemKey(o.item_key) === key)
-            ),
-            {
-              id: uid(),
-              store_id: activeStore.id,
-              item_key: key,
-              aisle_id: targetAisleId,
-              spot: trimmedSpot || null,
-              updated_at: new Date().toISOString(),
-            },
-          ];
-        }
-        return { ...prev, items: [...prev.items, item], overrides };
-      });
+      if (!silent) {
+        showToast(aisle ? `Added to ${aisle.name}${trimmedSpot ? ` · ${trimmedSpot}` : ""}` : `Added ${name}`);
+      }
+      return inserted;
     }
 
-    showToast(aisle ? `Added to ${aisle.name}${trimmedSpot ? ` · ${trimmedSpot}` : ""}` : `Added ${name}`);
+    const item = {
+      id: uid(),
+      list_id: activeList.id,
+      name,
+      quantity,
+      note,
+      spot: trimmedSpot,
+      price: parsedPrice,
+      is_staple: Boolean(is_staple),
+      image_url: image_url || null,
+      category_key: cat,
+      barcode,
+      checked: false,
+      checked_at: null,
+      created_at: new Date().toISOString(),
+    };
+    setLocalState((prev) => {
+      let overrides = prev.overrides;
+      if ((rememberArea || parsedPrice !== null) && targetAisleId && activeStore) {
+        const key = normalizeItemKey(name);
+        const existingOverride = overrides.find(
+          (o) => o.store_id === activeStore.id && normalizeItemKey(o.item_key) === key
+        );
+        overrides = [
+          ...overrides.filter(
+            (o) => !(o.store_id === activeStore.id && normalizeItemKey(o.item_key) === key)
+          ),
+          {
+            id: existingOverride?.id || uid(),
+            store_id: activeStore.id,
+            item_key: key,
+            aisle_id: targetAisleId,
+            spot: trimmedSpot || existingOverride?.spot || null,
+            price: parsedPrice !== null ? parsedPrice : (existingOverride?.price ?? null),
+            updated_at: new Date().toISOString(),
+          },
+        ];
+      }
+      return { ...prev, items: [...prev.items, item], overrides };
+    });
+
+    if (!silent) {
+      showToast(aisle ? `Added to ${aisle.name}${trimmedSpot ? ` · ${trimmedSpot}` : ""}` : `Added ${name}`);
+    }
+    return item;
+  }
+
+  async function restoreItems(itemsToRestore) {
+    if (!itemsToRestore || itemsToRestore.length === 0) return;
+    if (isCloud) {
+      setCloudState((prev) =>
+        prev ? { ...prev, items: mergeRestoredItems(prev.items, itemsToRestore) } : prev
+      );
+      const rows = itemsToRestore.map((it) => ({
+        id: it.id,
+        list_id: it.list_id,
+        household_id: it.household_id || activeHouseholdId,
+        name: it.name,
+        quantity: it.quantity || "",
+        note: it.note || "",
+        spot: it.spot || null,
+        price: it.price ?? null,
+        is_staple: Boolean(it.is_staple),
+        image_url: it.image_url || null,
+        category_key: it.category_key || "other",
+        barcode: it.barcode || null,
+        checked: Boolean(it.checked),
+        checked_at: it.checked_at || null,
+        added_by: it.added_by || session?.user?.id || null,
+        created_at: it.created_at || new Date().toISOString(),
+      }));
+      const { error } = await supabase.from("list_items").upsert(rows, { onConflict: "id" });
+      if (error) {
+        showToast(error.message);
+        reloadCloudData(activeHouseholdId);
+      }
+    } else {
+      setLocalState((prev) => ({
+        ...prev,
+        items: mergeRestoredItems(prev.items, itemsToRestore),
+      }));
+    }
+  }
+
+  async function removeItemsByIds(ids) {
+    const idSet = new Set(ids);
+    if (idSet.size === 0) return;
+    if (isCloud) {
+      setCloudState((prev) =>
+        prev ? { ...prev, items: prev.items.filter((it) => !idSet.has(it.id)) } : prev
+      );
+      const { error } = await supabase.from("list_items").delete().in("id", ids);
+      if (error) reloadCloudData(activeHouseholdId);
+    } else {
+      setLocalState((prev) => ({
+        ...prev,
+        items: prev.items.filter((it) => !idSet.has(it.id)),
+      }));
+    }
+  }
+
+  async function handleBulkAddItems(entries, { sourceLabel = "Added" } = {}) {
+    if (!entries || entries.length === 0) return;
+    const added = [];
+    for (const entry of entries) {
+      const created = await handleAddItem({ ...entry, silent: true });
+      if (created?.id) added.push(created);
+    }
+    if (added.length > 0) {
+      const addedIds = added.map((it) => it.id);
+      showToast(`${sourceLabel} ${added.length} ${added.length === 1 ? "item" : "items"}`, {
+        onUndo: () => removeItemsByIds(addedIds),
+      });
+    }
+  }
+
+  async function handleVoiceAdd(transcript) {
+    const parsed = parseBulkInput(transcript, { voice: true });
+    if (parsed.length === 0) {
+      showToast("Didn’t recognize any grocery items — try again.");
+      return;
+    }
+    await handleBulkAddItems(parsed, { sourceLabel: "Heard & added" });
+  }
+
+  async function handleToggleStapleOnList(entry) {
+    if (entry.onList && entry.listItemId) {
+      await handleDeleteItem(entry.listItemId);
+      return;
+    }
+    await handleAddItem({
+      name: entry.name,
+      quantity: entry.quantity || "",
+      category_key: entry.category_key,
+      aisleId: entry.aisle?.id || null,
+      spot: entry.spot || "",
+      price: entry.price ?? null,
+      is_staple: Boolean(entry.isUserStarred),
+      image_url: entry.image_url || null,
+      rememberArea: false,
+      silent: false,
+    });
   }
 
   async function handleToggleItem(item) {
@@ -357,25 +598,42 @@ export default function App() {
     quantity,
     note,
     spot = "",
+    price = null,
+    is_staple = false,
     image_url = null,
     aisleId,
     rememberForStore,
   }) {
     const trimmedSpot = String(spot || "").trim();
+    const parsedPrice = parsePriceInput(price);
+    const stapleBool = Boolean(is_staple);
+    const key = normalizeItemKey(name);
+
+    // Sync local custom staples memory so starred items survive list clears
+    setLocalState((prev) => {
+      const rest = (prev.staples || []).filter((s) => normalizeItemKey(s.name) !== key);
+      const nextStaples = stapleBool
+        ? [{ name, quantity, category_key: categorizeItem(name), image_url, spot: trimmedSpot, price: parsedPrice }, ...rest]
+        : rest;
+      return { ...prev, staples: nextStaples };
+    });
+
     if (isCloud) {
       setCloudState((prev) =>
         prev
           ? {
               ...prev,
               items: prev.items.map((it) =>
-                it.id === id ? { ...it, name, quantity, note, spot: trimmedSpot || null, image_url } : it
+                it.id === id
+                  ? { ...it, name, quantity, note, spot: trimmedSpot || null, price: parsedPrice, is_staple: stapleBool, image_url }
+                  : it
               ),
             }
           : prev
       );
       const { error } = await supabase
         .from("list_items")
-        .update({ name, quantity, note, spot: trimmedSpot || null, image_url })
+        .update({ name, quantity, note, spot: trimmedSpot || null, price: parsedPrice, is_staple: stapleBool, image_url })
         .eq("id", id);
       if (error) showToast(error.message);
 
@@ -387,6 +645,7 @@ export default function App() {
             itemName: name,
             aisleId,
             spot: trimmedSpot || null,
+            price: parsedPrice,
           });
           setCloudState((prev) => {
             if (!prev) return prev;
@@ -395,16 +654,15 @@ export default function App() {
             );
             return { ...prev, overrides: [...others, saved] };
           });
-          showToast(`Remembered area for ${activeStore.name}`);
+          showToast(`Saved for ${activeStore.name}`);
         } catch (err) {
-          showToast(err?.message || "Could not save area override");
+          showToast(err?.message || "Could not save store preference");
         }
       }
     } else {
       setLocalState((prev) => {
         let overrides = prev.overrides;
         if (aisleId && rememberForStore && activeStore) {
-          const key = normalizeItemKey(name);
           overrides = [
             ...overrides.filter((o) => !(o.store_id === activeStore.id && normalizeItemKey(o.item_key) === key)),
             {
@@ -413,6 +671,7 @@ export default function App() {
               item_key: key,
               aisle_id: aisleId,
               spot: trimmedSpot || null,
+              price: parsedPrice,
               updated_at: new Date().toISOString(),
             },
           ];
@@ -420,13 +679,15 @@ export default function App() {
         return {
           ...prev,
           items: prev.items.map((it) =>
-            it.id === id ? { ...it, name, quantity, note, spot: trimmedSpot, image_url } : it
+            it.id === id
+              ? { ...it, name, quantity, note, spot: trimmedSpot, price: parsedPrice, is_staple: stapleBool, image_url }
+              : it
           ),
           overrides,
         };
       });
       if (aisleId && rememberForStore && activeStore) {
-        showToast(`Remembered area for ${activeStore.name}`);
+        showToast(`Saved for ${activeStore.name}`);
       }
     }
   }
@@ -465,35 +726,35 @@ export default function App() {
   }
 
   async function handleDeleteItem(itemId) {
-    if (isCloud) {
-      setCloudState((prev) => (prev ? { ...prev, items: prev.items.filter((it) => it.id !== itemId) } : prev));
-      const { error } = await supabase.from("list_items").delete().eq("id", itemId);
-      if (error) {
-        showToast(error.message);
-        reloadCloudData(activeHouseholdId);
-      }
-    } else {
-      setLocalState((prev) => ({ ...prev, items: prev.items.filter((it) => it.id !== itemId) }));
+    const target = data.items.find((it) => it.id === itemId);
+    const snapshot = target ? createUndoSnapshot([target], `Removed ${target.name}`) : null;
+    await removeItemsByIds([itemId]);
+    if (snapshot) {
+      showToast(snapshot.label, {
+        onUndo: () => restoreItems(snapshot.items),
+      });
     }
   }
 
   async function handleClearChecked() {
     if (!activeList) return;
-    const ids = listItems.filter((i) => i.checked).map((i) => i.id);
-    if (ids.length === 0) return;
-    if (isCloud) {
-      setCloudState((prev) =>
-        prev ? { ...prev, items: prev.items.filter((it) => !(it.list_id === activeList.id && it.checked)) } : prev
-      );
-      const { error } = await supabase.from("list_items").delete().in("id", ids);
-      if (error) reloadCloudData(activeHouseholdId);
-    } else {
-      setLocalState((prev) => ({
-        ...prev,
-        items: prev.items.filter((it) => !(it.list_id === activeList.id && it.checked)),
-      }));
+    const checkedItems = listItems.filter((i) => i.checked);
+    if (checkedItems.length === 0) return;
+    const snapshot = createUndoSnapshot(
+      checkedItems,
+      `Cleared ${checkedItems.length} ${checkedItems.length === 1 ? "item" : "items"}`
+    );
+    await removeItemsByIds(checkedItems.map((i) => i.id));
+    showToast(snapshot.label, {
+      onUndo: () => restoreItems(snapshot.items),
+    });
+  }
+
+  async function handleFinishTrip() {
+    await handleClearChecked();
+    if (wakeLockActive) {
+      await releaseWakeLock();
     }
-    showToast(`Cleared ${ids.length} item(s)`);
   }
 
   async function handleUncheckAll() {
@@ -933,8 +1194,13 @@ export default function App() {
               isCloud={isCloud}
               householdId={activeHouseholdId}
               supabaseClient={supabase}
+              inputRef={addInputRef}
+              staplesCount={staplesCount}
               onAddItem={handleAddItem}
+              onVoiceAdd={handleVoiceAdd}
               onOpenScanner={() => setScannerOpen(true)}
+              onOpenStaples={() => setStaplesOpen(true)}
+              onOpenBulkImport={() => setBulkOpen(true)}
               onNotify={showToast}
             />
             <GroceryListView
@@ -943,7 +1209,10 @@ export default function App() {
               storeAisles={storeAisles}
               overrides={data.overrides}
               searchQuery={searchQuery}
+              searchInputRef={searchInputRef}
+              wakeLockActive={wakeLockActive}
               onSearchQueryChange={setSearchQuery}
+              onToggleWakeLock={handleToggleWakeLock}
               onToggleItem={handleToggleItem}
               isCloud={isCloud}
               householdId={activeHouseholdId}
@@ -952,6 +1221,7 @@ export default function App() {
               onUpdateItemPhoto={handleUpdateItemPhoto}
               onQuickAdd={handleAddItem}
               onClearChecked={handleClearChecked}
+              onFinishTrip={handleFinishTrip}
               onUncheckAll={handleUncheckAll}
               onNotify={showToast}
             />
@@ -1053,6 +1323,30 @@ export default function App() {
         />
       )}
 
+      {staplesOpen && (
+        <StaplesSheet
+          items={data.items}
+          activeListItems={listItems}
+          customStaples={localState.staples || []}
+          overrides={data.overrides}
+          store={activeStore}
+          storeAisles={storeAisles}
+          onToggleStapleOnList={handleToggleStapleOnList}
+          onClose={() => setStaplesOpen(false)}
+        />
+      )}
+
+      {bulkOpen && (
+        <BulkImportSheet
+          store={activeStore}
+          storeAisles={storeAisles}
+          overrides={data.overrides}
+          activeListItems={listItems}
+          onImportItems={(items) => handleBulkAddItems(items, { sourceLabel: "Imported" })}
+          onClose={() => setBulkOpen(false)}
+        />
+      )}
+
       {shareOpen && (
         <ShareSheet
           activeList={activeList}
@@ -1107,9 +1401,24 @@ export default function App() {
         </div>
       )}
 
-      {toast && (
-        <div className="toast" role="status" aria-live="polite">
-          {toast}
+      {toastState && (
+        <div className={`toast ${toastState.onUndo ? "has-undo" : ""}`} role="status" aria-live="polite">
+          <span className="toast-msg">{toastState.message}</span>
+          {toastState.onUndo && (
+            <button
+              type="button"
+              className="toast-undo-btn"
+              onClick={() => {
+                const fn = toastState.onUndo;
+                dismissToast();
+                fn();
+              }}
+              data-testid="toast-undo-btn"
+            >
+              <IconUndo size={14} />
+              <span>{toastState.undoLabel || "Undo"}</span>
+            </button>
+          )}
         </div>
       )}
     </div>

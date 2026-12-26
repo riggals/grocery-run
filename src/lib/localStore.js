@@ -57,6 +57,8 @@ export function createSeedState() {
     barcode: null,
     spot: "",
     image_url: null,
+    price: sample.price ?? null,
+    is_staple: Boolean(sample.is_staple),
     checked: false,
     checked_at: null,
     created_at: new Date(baseTime + idx * 1000).toISOString(),
@@ -70,6 +72,7 @@ export function createSeedState() {
     items,
     overrides: [],
     barcodes: [],
+    staples: [],
     activeListId: listId,
     activeStoreId: defaultStoreId,
   };
@@ -97,6 +100,7 @@ export function loadLocalState() {
       items: parsed.items || [],
       overrides: parsed.overrides || [],
       barcodes: parsed.barcodes || [],
+      staples: parsed.staples || [],
       activeListId: parsed.activeListId || parsed.lists?.[0]?.id || null,
       activeStoreId: parsed.activeStoreId || parsed.stores?.find((s) => s.is_default)?.id || parsed.stores?.[0]?.id || null,
     };

@@ -1,16 +1,20 @@
 /* =====================================================================
-   GroceryRun v3 Design System
-   Applied Top 10 Philosophies:
-   1. Visual Hierarchy & Scannability (tabular numerals, progress bar)
-   2. Progressive Disclosure (sleek composer -> expandable tray)
-   3. Thumb-Zone Ergonomics & Fitts's Law (44-48px tap targets, safe area)
-   4. Immediate Visual Recognition (44px thumbnails + step badges)
-   5. Consistency & Cohesive Tokens (warm linen + deep market emerald)
-   6. Feedback & Micro-Interactions (spring check-off, active press scale)
-   7. Recognition Over Recall (store badges, spot pills, visual autocomplete)
-   8. Whitespace & Gestalt Proximity (balanced vertical rhythm & grouping)
-   9. Accessibility & Zero Truncation (WCAG AA+, focus-visible, wrapped aisles)
-   10. Resilient PWA & Delightful States (graceful fallbacks, crisp empties)
+   GroceryRun v4 Design System — Top 15 Web App Design Philosophies
+   1. Hick's Law (low-choice quick action strip + expandable composer)
+   2. Jakob's Law (familiar bottom nav, sheets, search, toast + Undo)
+   3. Fitts's Law (44-48px tap targets, wide tiles, safe-area reach)
+   4. Doherty Threshold (<50ms optimistic UI on toggle/add/undo/staples)
+   5. Aesthetic-Usability Effect (warm linen + deep emerald + warm amber)
+   6. Peak-End Rule (celebratory Trip Complete card with summary stats)
+   7. Zeigarnik / Goal-Gradient Effect (live % progress + Est. total)
+   8. Law of Common Region (bordered aisle cards & grouped cart section)
+   9. Visual Hierarchy & Scannability (step badges, bold names, tabular $)
+   10. Progressive Disclosure (area, spot, price, photo, paste on demand)
+   11. Recognition over Recall (thumbnails, Staples grid, autocomplete)
+   12. Error Prevention & Recovery (6s Undo toast, import checkboxes)
+   13. Accessibility & Reduced Motion (WCAG AA+, shortcuts, reduced-motion)
+   14. Thumb-Zone Ergonomics (frosted bottom nav, bottom sheets, bottom toast)
+   15. Micro-Interaction Feedback & Resilience (press scale, Wake Lock fallback)
    ===================================================================== */
 
 :root {
@@ -2346,5 +2350,670 @@ a:focus-visible {
   to {
     opacity: 1;
     transform: translate(-50%, 0) scale(1);
+  }
+}
+
+
+/* --- GroceryRun v4 Additions --- */
+
+/* Quick-action chip row beneath Add bar (Hick's Law + Progressive Disclosure) */
+.quick-action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.action-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--primary-dark);
+  font-size: 0.83rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+.action-chip:hover {
+  background: var(--primary-soft);
+  border-color: rgba(19, 94, 73, 0.34);
+}
+.action-chip:active {
+  transform: scale(0.96);
+}
+.action-chip svg {
+  color: var(--primary);
+}
+.action-chip-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+}
+.action-chip.is-listening {
+  background: var(--danger-soft);
+  border-color: rgba(180, 35, 24, 0.35);
+  color: var(--danger);
+  animation: pulseListening 1.2s ease-in-out infinite;
+}
+.action-chip.is-listening svg {
+  color: var(--danger);
+}
+@keyframes pulseListening {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(180, 35, 24, 0.25); }
+  50% { box-shadow: 0 0 0 6px rgba(180, 35, 24, 0); }
+}
+
+/* Inline optional price input in Add tray */
+.add-price-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 0 10px;
+  min-height: 36px;
+  width: 84px;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.add-price-wrap:focus-within {
+  border-color: var(--primary);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--primary-ring);
+}
+.add-price-prefix {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.add-price-input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  outline: none;
+  padding: 0;
+}
+.add-price-input::placeholder {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* Progress card: Stay Awake toggle & Est. Cart Total */
+.progress-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.awake-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.awake-pill:hover {
+  color: var(--primary-dark);
+  border-color: var(--primary);
+}
+.awake-pill.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(184, 98, 6, 0.4);
+  color: #92400e;
+}
+.awake-pill.is-active svg {
+  color: var(--accent);
+}
+.progress-totals {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8rem;
+  color: var(--muted);
+  padding-top: 2px;
+}
+.progress-totals strong {
+  color: var(--text);
+  font-weight: 750;
+}
+.totals-sep {
+  opacity: 0.55;
+}
+
+/* Item row price pill & inline staple star */
+.item-pills-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.item-price-pill {
+  font-size: 0.74rem;
+  font-weight: 750;
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+.item-price-pill.is-checked {
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+.staple-inline-star {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+/* Peak-End Trip Complete Celebration Card */
+.trip-complete-card {
+  background: linear-gradient(145deg, #e7f6ee 0%, #f5fcf7 60%, #fef6e6 100%);
+  border: 1px solid #9bdcb7;
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 8px 24px rgba(19, 94, 73, 0.1);
+  animation: popCelebrate 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes popCelebrate {
+  0% { opacity: 0; transform: scale(0.96) translateY(8px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+.trip-complete-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.trip-complete-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 6px 14px rgba(19, 94, 73, 0.28);
+}
+.trip-complete-copy strong {
+  display: block;
+  font-size: 1.06rem;
+  font-weight: 800;
+  color: #0d4435;
+}
+.trip-complete-copy p {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: #165e46;
+}
+.trip-complete-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 8px;
+}
+.trip-stat {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(19, 94, 73, 0.12);
+  border-radius: var(--radius-md);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  min-width: 0;
+}
+.trip-stat-value {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.trip-stat-label {
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.trip-finish-btn {
+  min-height: 46px;
+  font-size: 0.94rem;
+}
+
+/* Item Editor: Quantity Stepper & Staple Toggle */
+.qty-stepper-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.qty-step-btn {
+  width: 38px;
+  min-height: 42px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--primary-dark);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, transform 0.1s ease;
+}
+.qty-step-btn:hover {
+  background: var(--primary-soft);
+}
+.qty-step-btn:active {
+  transform: scale(0.94);
+}
+.qty-step-input {
+  text-align: center;
+  padding-left: 6px;
+  padding-right: 6px;
+  min-width: 0;
+}
+.staple-toggle-btn {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.staple-toggle-btn.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(184, 98, 6, 0.45);
+  color: #92400e;
+}
+.staple-toggle-btn.is-active svg {
+  color: var(--accent);
+}
+
+/* Sheet subtitle helper */
+.sheet-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+/* Staples Visual Tile Grid Sheet */
+.staples-sheet {
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.staples-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.staples-search {
+  min-height: 40px;
+}
+.staples-filter-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.filter-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.staples-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  overflow-y: auto;
+  padding: 2px 2px 6px;
+  max-height: 52vh;
+}
+@media (max-width: 340px) {
+  .staples-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.staple-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 12px 8px 10px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  min-height: 112px;
+  transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.staple-tile:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-xs);
+}
+.staple-tile:active {
+  transform: scale(0.96);
+}
+.staple-tile.is-active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px rgba(19, 94, 73, 0.16);
+}
+.staple-check-badge {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.staple-star-badge {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.staple-name {
+  font-size: 0.82rem;
+  font-weight: 750;
+  line-height: 1.22;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  width: 100%;
+}
+.staple-meta {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.staples-empty {
+  padding: 28px 14px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.staples-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--divider);
+}
+
+/* Bulk / Recipe Paste Importer Sheet */
+.bulk-sheet {
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bulk-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bulk-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.field-label-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  font-weight: 750;
+  color: var(--text-secondary);
+}
+.bulk-sample-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--primary);
+}
+.bulk-textarea {
+  resize: vertical;
+  min-height: 112px;
+  line-height: 1.45;
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+.bulk-preview-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.bulk-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.bulk-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 36vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+.bulk-preview-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, opacity 0.14s ease, border-color 0.14s ease;
+}
+.bulk-preview-row.is-selected {
+  border-color: rgba(19, 94, 73, 0.25);
+}
+.bulk-preview-row.is-excluded {
+  opacity: 0.52;
+  background: var(--surface-muted);
+}
+.bulk-checkbox {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 2px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--surface);
+  color: #fff;
+}
+.bulk-checkbox.checked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.bulk-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bulk-item-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.bulk-item-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.bulk-dup-pill {
+  font-size: 0.68rem;
+  font-weight: 750;
+  background: var(--accent-soft);
+  color: #92400e;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+}
+.bulk-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.bulk-aisle-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 650;
+}
+.bulk-aisle-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.bulk-note-text {
+  font-style: italic;
+}
+
+/* Interactive Undo Toast */
+.toast.has-undo {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px 9px 16px;
+}
+.toast-msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toast-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fde68a;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease;
+}
+.toast-undo-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* Ensure crisp accessible focus-visible rings on all new interactive controls */
+.action-chip:focus-visible,
+.awake-pill:focus-visible,
+.staple-tile:focus-visible,
+.filter-pill:focus-visible,
+.bulk-preview-row:focus-visible,
+.qty-step-btn:focus-visible,
+.staple-toggle-btn:focus-visible,
+.toast-undo-btn:focus-visible {
+  outline: 2.5px solid var(--primary);
+  outline-offset: 2px;
+}
+.toast-undo-btn:focus-visible {
+  outline-color: #fde68a;
+}
+
+/* Respect OS-level Reduced Motion preference (WCAG 2.3.3 / Accessibility) */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

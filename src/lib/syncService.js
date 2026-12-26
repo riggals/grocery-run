@@ -172,7 +172,7 @@ export function subscribeHouseholdRealtime(householdId, onChange) {
   };
 }
 
-export async function upsertItemStoreOverride({ householdId, storeId, itemName, aisleId, spot }) {
+export async function upsertItemStoreOverride({ householdId, storeId, itemName, aisleId, spot, price }) {
   const sb = assertClient();
   const itemKey = normalizeItemKey(itemName);
   const payload = {
@@ -185,6 +185,9 @@ export async function upsertItemStoreOverride({ householdId, storeId, itemName, 
   if (spot !== undefined) {
     const trimmed = String(spot || "").trim();
     payload.spot = trimmed || null;
+  }
+  if (price !== undefined) {
+    payload.price = price === null || price === "" ? null : Number(price);
   }
   const { data, error } = await sb
     .from("item_store_aisles")

@@ -92,12 +92,12 @@ export const STORE_TEMPLATES = {
 };
 
 export const SAMPLE_STARTER_ITEMS = [
-  { name: "Bananas", quantity: "1 bunch", note: "Slightly green", category_key: "produce" },
-  { name: "Sourdough Bread", quantity: "1 loaf", note: "", category_key: "bakery" },
-  { name: "Black Beans", quantity: "2 cans", note: "", category_key: "pantry" },
-  { name: "Tortilla Chips", quantity: "1 bag", note: "", category_key: "snacks" },
-  { name: "Chicken Breast", quantity: "2 lb", note: "Family pack", category_key: "meat" },
-  { name: "Whole Milk", quantity: "1 gal", note: "", category_key: "dairy" },
-  { name: "Large Eggs", quantity: "1 dozen", note: "", category_key: "dairy" },
-  { name: "Frozen Berries", quantity: "1 bag", note: "For smoothies", category_key: "frozen" },
+  { name: "Bananas", quantity: "1 bunch", note: "Slightly green", category_key: "produce", price: 1.49, is_staple: true },
+  { name: "Sourdough Bread", quantity: "1 loaf", note: "", category_key: "bakery", price: 3.99, is_staple: true },
+  { name: "Black Beans", quantity: "2 cans", note: "", category_key: "pantry", price: 0.89, is_staple: true },
+  { name: "Tortilla Chips", quantity: "1 bag", note: "", category_key: "snacks", price: 2.49, is_staple: true },
+  { name: "Chicken Breast", quantity: "2 lb", note: "Family pack", category_key: "meat", price: 8.99, is_staple: true },
+  { name: "Whole Milk", quantity: "1 gal", note: "", category_key: "dairy", price: 3.29, is_staple: true },
+  { name: "Large Eggs", quantity: "1 dozen", note: "", category_key: "dairy", price: 3.19, is_staple: true },
+  { name: "Frozen Berries", quantity: "1 bag", note: "For smoothies", category_key: "frozen", price: 4.49, is_staple: false },
 ];

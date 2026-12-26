@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { groupItemsByStorePath, sortAisles } from "../lib/pathSort.js";
 import { filterListItems } from "../lib/search.js";
+import { calculateCartTotals, formatPrice, getItemLineTotal } from "../lib/price.js";
 import { QUICK_ADD_CHIPS, categorizeItem } from "../lib/categorizer.js";
 import { processAndStoreItemImage } from "../lib/imageUpload.js";
 import { ItemThumbnail } from "./ItemThumbnail.jsx";
@@ -11,6 +12,8 @@ import {
   IconImage,
   IconMapPin,
   IconSearch,
+  IconStar,
+  IconSun,
   IconTrash,
   IconX,
 } from "./Icons.jsx";
@@ -21,20 +24,24 @@ export function GroceryListView({
   storeAisles,
   overrides,
   searchQuery = "",
+  searchInputRef = null,
+  wakeLockActive = false,
   isCloud = false,
   householdId = null,
   supabaseClient = null,
   onSearchQueryChange,
+  onToggleWakeLock,
   onToggleItem,
   onEditItem,
   onUpdateItemPhoto,
   onQuickAdd,
   onClearChecked,
+  onFinishTrip,
   onUncheckAll,
   onNotify,
 }) {
   const [cartExpanded, setCartExpanded] = useState(true);
-  const [photoTarget, setPhotoTarget] = useState(null); // item for quick photo sheet
+  const [photoTarget, setPhotoTarget] = useState(null);
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const cameraRef = useRef(null);
@@ -47,6 +54,8 @@ export function GroceryListView({
   const totalCount = allItems.length;
   const totalCheckedCount = allItems.filter((i) => i.checked).length;
   const progressPct = totalCount > 0 ? Math.round((totalCheckedCount / totalCount) * 100) : 0;
+
+  const totals = useMemo(() => calculateCartTotals(allItems), [allItems]);
 
   const aisleStepById = useMemo(() => {
     const map = new Map();
@@ -111,7 +120,7 @@ export function GroceryListView({
         </div>
         <h2>Your list is clear</h2>
         <p>
-          Add items above or scan a barcode. Every item gets a visual thumbnail and sorts along your{" "}
+          Add items above, tap <strong>Staples</strong>, paste a recipe, or scan a barcode. Every item sorts along your{" "}
           <strong>{store?.name || "store"}</strong> walking path.
         </p>
         <div className="chip-grid">
@@ -151,16 +160,29 @@ export function GroceryListView({
         tabIndex={-1}
       />
 
-      {/* Shopping Progress Card */}
+      {/* Shopping Progress Card with Est. Total & Stay Awake toggle */}
       <div className="progress-card" aria-label={`Shopping progress: ${totalCheckedCount} of ${totalCount} in cart`}>
         <div className="progress-meta">
           <span className="progress-label">
             <strong className="tabular-nums">{totalCheckedCount}</strong> of{" "}
             <strong className="tabular-nums">{totalCount}</strong> in cart
           </span>
-          <span className={`progress-pct tabular-nums ${progressPct === 100 ? "is-complete" : ""}`}>
-            {progressPct}%
-          </span>
+          <div className="progress-meta-right">
+            <button
+              type="button"
+              className={`awake-pill ${wakeLockActive ? "is-active" : ""}`}
+              onClick={onToggleWakeLock}
+              aria-pressed={wakeLockActive}
+              title="Keep phone screen awake while shopping"
+              data-testid="stay-awake-btn"
+            >
+              <IconSun size={13} />
+              <span>{wakeLockActive ? "Awake On" : "Stay Awake"}</span>
+            </button>
+            <span className={`progress-pct tabular-nums ${progressPct === 100 ? "is-complete" : ""}`}>
+              {progressPct}%
+            </span>
+          </div>
         </div>
         <div className="progress-track" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
           <div
@@ -168,12 +190,24 @@ export function GroceryListView({
             style={{ width: `${progressPct}%` }}
           />
         </div>
+        {totals.hasAnyPrices && (
+          <div className="progress-totals tabular-nums" data-testid="cart-totals-bar">
+            <span>
+              In cart <strong>{formatPrice(totals.inCartTotal)}</strong>
+            </span>
+            <span className="totals-sep" aria-hidden="true">·</span>
+            <span>
+              Est. <strong>{formatPrice(totals.estimatedTotal)}</strong>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Compact real-time search bar */}
       <div className="list-search-bar">
         <IconSearch size={16} />
         <input
+          ref={searchInputRef}
           type="text"
           className="list-search-input"
           placeholder="Search items, area, or spot…"
@@ -213,15 +247,45 @@ export function GroceryListView({
         </div>
       )}
 
+      {/* Peak-End Trip Complete Celebration Card */}
       {!isFiltering && unchecked.length === 0 && checked.length > 0 && (
-        <div className="all-done-banner">
-          <span className="all-done-check" aria-hidden="true">
-            <IconCheck size={18} />
-          </span>
-          <div>
-            <strong>Everything is in the cart!</strong>
-            <p>Nice run through {store?.name || "the store"}.</p>
+        <div className="trip-complete-card" data-testid="trip-complete-card" role="status">
+          <div className="trip-complete-top">
+            <span className="trip-complete-badge" aria-hidden="true">
+              <IconCheck size={22} />
+            </span>
+            <div className="trip-complete-copy">
+              <strong>Shopping trip complete!</strong>
+              <p>Nice run through {store?.name || "the store"} — every item is in the cart.</p>
+            </div>
           </div>
+
+          <div className="trip-complete-stats tabular-nums">
+            <div className="trip-stat">
+              <span className="trip-stat-value">{totalCheckedCount}</span>
+              <span className="trip-stat-label">{totalCheckedCount === 1 ? "item" : "items"}</span>
+            </div>
+            {totals.hasAnyPrices && (
+              <div className="trip-stat">
+                <span className="trip-stat-value">{formatPrice(totals.estimatedTotal)}</span>
+                <span className="trip-stat-label">est. total</span>
+              </div>
+            )}
+            <div className="trip-stat">
+              <span className="trip-stat-value">{store?.name || "Store"}</span>
+              <span className="trip-stat-label">store path</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary full-width trip-finish-btn"
+            onClick={onFinishTrip || onClearChecked}
+            data-testid="finish-trip-btn"
+          >
+            <IconCheck size={17} />
+            <span>Finish &amp; Clear Cart</span>
+          </button>
         </div>
       )}
 
@@ -244,6 +308,8 @@ export function GroceryListView({
             <div className="aisle-card">
               {group.items.map((item, idx) => {
                 const displaySpot = item.resolved_spot || item.spot || "";
+                const lineTotal = getItemLineTotal(item);
+                const priceLabel = formatPrice(lineTotal);
                 const hasSub = Boolean(displaySpot || item.note || item.barcode);
                 return (
                   <div key={item.id} className={`item-row ${idx > 0 ? "with-divider" : ""}`}>
@@ -271,8 +337,18 @@ export function GroceryListView({
                     >
                       <div className="item-text-col">
                         <div className="item-title-line">
-                          <span className="item-name">{item.name}</span>
-                          {item.quantity && <span className="item-qty tabular-nums">{item.quantity}</span>}
+                          <span className="item-name">
+                            {item.is_staple && (
+                              <span className="staple-inline-star" title="Household staple" aria-label="Staple">
+                                <IconStar size={12} filled />
+                              </span>
+                            )}
+                            {item.name}
+                          </span>
+                          <span className="item-pills-right">
+                            {item.quantity && <span className="item-qty tabular-nums">{item.quantity}</span>}
+                            {priceLabel && <span className="item-price-pill tabular-nums">{priceLabel}</span>}
+                          </span>
                         </div>
                         {hasSub && (
                           <div className="item-sub">
@@ -323,39 +399,46 @@ export function GroceryListView({
 
           {cartExpanded && (
             <div className="aisle-card cart-card">
-              {checkedFlat.map((item, idx) => (
-                <div key={item.id} className={`item-row checked ${idx > 0 ? "with-divider" : ""}`}>
-                  <button
-                    type="button"
-                    className="check-btn"
-                    onClick={() => onToggleItem(item)}
-                    aria-label={`Move ${item.name} back to list`}
-                  >
-                    <span className="check-circle is-checked">
-                      <IconCheck size={14} />
-                    </span>
-                  </button>
+              {checkedFlat.map((item, idx) => {
+                const lineTotal = getItemLineTotal(item);
+                const priceLabel = formatPrice(lineTotal);
+                return (
+                  <div key={item.id} className={`item-row checked ${idx > 0 ? "with-divider" : ""}`}>
+                    <button
+                      type="button"
+                      className="check-btn"
+                      onClick={() => onToggleItem(item)}
+                      aria-label={`Move ${item.name} back to list`}
+                    >
+                      <span className="check-circle is-checked">
+                        <IconCheck size={14} />
+                      </span>
+                    </button>
 
-                  <ItemThumbnail
-                    item={item}
-                    size="md"
-                    className="row-thumbnail"
-                  />
+                    <ItemThumbnail
+                      item={item}
+                      size="md"
+                      className="row-thumbnail"
+                    />
 
-                  <button
-                    type="button"
-                    className="item-body"
-                    onClick={() => onEditItem(item, item.resolved_aisle_id || null, item.resolved_spot || item.spot || "")}
-                  >
-                    <div className="item-text-col">
-                      <div className="item-title-line">
-                        <span className="item-name">{item.name}</span>
-                        {item.quantity && <span className="item-qty tabular-nums">{item.quantity}</span>}
+                    <button
+                      type="button"
+                      className="item-body"
+                      onClick={() => onEditItem(item, item.resolved_aisle_id || null, item.resolved_spot || item.spot || "")}
+                    >
+                      <div className="item-text-col">
+                        <div className="item-title-line">
+                          <span className="item-name">{item.name}</span>
+                          <span className="item-pills-right">
+                            {item.quantity && <span className="item-qty tabular-nums">{item.quantity}</span>}
+                            {priceLabel && <span className="item-price-pill is-checked tabular-nums">{priceLabel}</span>}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                </div>
-              ))}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>

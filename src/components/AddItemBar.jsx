@@ -5,6 +5,7 @@ import {
   resolveOverrideForItem,
   resolveSpotForItem,
 } from "../lib/pathSort.js";
+import { parsePriceInput, resolvePriceForItem } from "../lib/price.js";
 import { buildItemSuggestions } from "../lib/search.js";
 import { processAndStoreItemImage } from "../lib/imageUpload.js";
 import { AreaPicker } from "./AreaPicker.jsx";
@@ -12,11 +13,19 @@ import { ItemThumbnail } from "./ItemThumbnail.jsx";
 import {
   IconBarcode,
   IconCamera,
+  IconClipboard,
   IconImage,
   IconMapPin,
+  IconMic,
   IconPlus,
+  IconStar,
   IconX,
 } from "./Icons.jsx";
+
+function getSpeechRecognitionCtor() {
+  if (typeof window === "undefined") return null;
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
 
 export function AddItemBar({
   store,
@@ -28,8 +37,13 @@ export function AddItemBar({
   isCloud = false,
   householdId = null,
   supabaseClient = null,
+  inputRef = null,
+  staplesCount = 0,
   onAddItem,
+  onVoiceAdd,
   onOpenScanner,
+  onOpenStaples,
+  onOpenBulkImport,
   onNotify,
 }) {
   const [text, setText] = useState("");
@@ -37,16 +51,23 @@ export function AddItemBar({
   const [manualAisleId, setManualAisleId] = useState("");
   const [spot, setSpot] = useState("");
   const [spotTouched, setSpotTouched] = useState(false);
+  const [priceText, setPriceText] = useState("");
+  const [priceTouched, setPriceTouched] = useState(false);
   const [imageUrl, setImageUrl] = useState(null);
   const [imageLoading, setImageLoading] = useState(false);
   const [selectedBarcode, setSelectedBarcode] = useState(null);
   const [selectedNote, setSelectedNote] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showPhotoChoices, setShowPhotoChoices] = useState(false);
+  const [listening, setListening] = useState(false);
 
   const cameraInputRef = useRef(null);
   const libraryInputRef = useRef(null);
-  const nameInputRef = useRef(null);
+  const localInputRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const nameInputRef = inputRef || localInputRef;
+
+  const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
 
   const parsed = useMemo(() => {
     const p = parseItemInput(text);
@@ -60,7 +81,8 @@ export function AddItemBar({
       storeId
     );
     const autoSpot = resolveSpotForItem({ name: p.name }, overrides, storeId);
-    return { ...p, category_key: cat, override, autoAisle, autoSpot };
+    const autoPrice = resolvePriceForItem({ name: p.name }, overrides, storeId);
+    return { ...p, category_key: cat, override, autoAisle, autoSpot, autoPrice };
   }, [text, storeAisles, overrides, storeId]);
 
   const effectiveAisleId =
@@ -68,6 +90,11 @@ export function AddItemBar({
   const effectiveAisle =
     storeAisles.find((a) => a.id === effectiveAisleId) || parsed?.autoAisle || storeAisles?.[0] || null;
   const effectiveSpot = spotTouched ? spot : parsed?.autoSpot || spot;
+  const effectivePriceText = priceTouched
+    ? priceText
+    : parsed?.autoPrice !== null && parsed?.autoPrice !== undefined
+      ? parsed.autoPrice.toFixed(2)
+      : priceText;
 
   const hintTag = manualAisleId
     ? "Chosen"
@@ -91,13 +118,20 @@ export function AddItemBar({
   }, [text, showSuggestions, allItems, customBarcodes, overrides, storeAisles, storeId]);
 
   const showTray =
-    expanded || Boolean(text.trim()) || Boolean(manualAisleId) || Boolean(spot.trim()) || Boolean(imageUrl);
+    expanded ||
+    Boolean(text.trim()) ||
+    Boolean(manualAisleId) ||
+    Boolean(spot.trim()) ||
+    Boolean(priceText.trim()) ||
+    Boolean(imageUrl);
 
   function resetComposer() {
     setText("");
     setManualAisleId("");
     setSpot("");
     setSpotTouched(false);
+    setPriceText("");
+    setPriceTouched(false);
     setImageUrl(null);
     setSelectedBarcode(null);
     setSelectedNote("");
@@ -115,6 +149,11 @@ export function AddItemBar({
     } else {
       setSpot("");
       setSpotTouched(false);
+    }
+    const savedPrice = resolvePriceForItem({ name: suggestion.name }, overrides, storeId);
+    if (savedPrice !== null) {
+      setPriceText(savedPrice.toFixed(2));
+      setPriceTouched(true);
     }
     if (suggestion.image_url) setImageUrl(suggestion.image_url);
     if (suggestion.barcode) setSelectedBarcode(suggestion.barcode);
@@ -148,6 +187,50 @@ export function AddItemBar({
     }
   }
 
+  function handleToggleVoice() {
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+
+    const SpeechRecognition = getSpeechRecognitionCtor();
+    if (!SpeechRecognition) {
+      onNotify?.("Voice input isn’t supported in this browser.");
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = "en-US";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognitionRef.current = recognition;
+
+      recognition.onstart = () => setListening(true);
+      recognition.onend = () => setListening(false);
+      recognition.onerror = (event) => {
+        setListening(false);
+        if (event?.error === "not-allowed") {
+          onNotify?.("Microphone permission denied.");
+        } else if (event?.error !== "no-speech" && event?.error !== "aborted") {
+          onNotify?.("Couldn’t catch that — try again.");
+        }
+      };
+      recognition.onresult = (event) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript || "";
+        if (transcript.trim()) {
+          onVoiceAdd?.(transcript.trim());
+        }
+      };
+
+      recognition.start();
+    } catch {
+      setListening(false);
+      onNotify?.("Could not start voice input.");
+    }
+  }
+
   function handleSubmit(e) {
     e.preventDefault();
     const p = parseItemInput(text);
@@ -155,6 +238,7 @@ export function AddItemBar({
 
     const chosenAisleId = effectiveAisleId || null;
     const trimmedSpot = String(effectiveSpot || "").trim();
+    const parsedPrice = parsePriceInput(effectivePriceText);
 
     onAddItem({
       name: p.name,
@@ -164,6 +248,7 @@ export function AddItemBar({
       barcode: selectedBarcode || null,
       aisleId: chosenAisleId,
       spot: trimmedSpot,
+      price: parsedPrice,
       image_url: imageUrl || null,
       rememberArea: Boolean(chosenAisleId),
     });
@@ -244,7 +329,7 @@ export function AddItemBar({
           </div>
         )}
 
-        {/* Inline Area, Spot, Photo & Add tray */}
+        {/* Inline Area, Spot, Price, Photo & Add tray */}
         {showTray && (
           <div className="add-tray" data-testid="add-item-tray">
             <div className="add-tray-row">
@@ -263,7 +348,7 @@ export function AddItemBar({
                 <input
                   type="text"
                   className="add-spot-input"
-                  placeholder="Spot detail (e.g. Back wall, top shelf)"
+                  placeholder="Spot (e.g. Back wall)"
                   value={effectiveSpot}
                   onChange={(e) => {
                     setSpot(e.target.value);
@@ -271,6 +356,23 @@ export function AddItemBar({
                   }}
                   maxLength={80}
                   aria-label="Spot or location detail"
+                />
+              </div>
+
+              <div className="add-price-wrap">
+                <span className="add-price-prefix" aria-hidden="true">$</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="add-price-input tabular-nums"
+                  placeholder="Est."
+                  value={effectivePriceText}
+                  onChange={(e) => {
+                    setPriceText(e.target.value);
+                    setPriceTouched(true);
+                  }}
+                  maxLength={8}
+                  aria-label="Estimated price (optional)"
                 />
               </div>
             </div>
@@ -372,6 +474,45 @@ export function AddItemBar({
           </div>
         )}
       </form>
+
+      {/* Slim quick-action strip (Hick's Law + Progressive Disclosure) */}
+      <div className="quick-action-row" aria-label="Quick add tools">
+        <button
+          type="button"
+          className="action-chip"
+          onClick={onOpenStaples}
+          data-testid="open-staples-btn"
+        >
+          <IconStar size={14} filled />
+          <span>Staples</span>
+          {staplesCount > 0 && (
+            <span className="action-chip-badge tabular-nums">{staplesCount}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className="action-chip"
+          onClick={onOpenBulkImport}
+          data-testid="open-bulk-import-btn"
+        >
+          <IconClipboard size={14} />
+          <span>Paste List</span>
+        </button>
+
+        {speechSupported && (
+          <button
+            type="button"
+            className={`action-chip ${listening ? "is-listening" : ""}`}
+            onClick={handleToggleVoice}
+            aria-pressed={listening}
+            data-testid="voice-add-btn"
+          >
+            <IconMic size={14} />
+            <span>{listening ? "Listening…" : "Voice"}</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 }
