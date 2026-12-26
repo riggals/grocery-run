@@ -121,10 +121,14 @@ export function GroceryListView({
     return getQuickDropAisles(orderedAisles, dragState.sourceAisleId, aisleItemCounts);
   }, [dragState, orderedAisles, aisleItemCounts]);
 
-  const updateGhostTransform = useCallback((clientX, clientY, offsetX, offsetY) => {
+  const updateGhostTransform = useCallback((clientX, clientY, _offsetX, offsetY) => {
     const el = ghostRef.current;
     if (!el) return;
-    const x = Math.round(clientX - offsetX);
+    const cardW = el.offsetWidth || Math.min(window.innerWidth - 28, 420);
+    const baseLeft = Math.max(12, Math.round((window.innerWidth - cardW) / 2));
+    // Subtle clamped horizontal follow so the card never clips off a 390px screen
+    const drift = Math.max(-10, Math.min(10, Math.round((clientX - window.innerWidth / 2) * 0.08)));
+    const x = baseLeft + drift;
     const y = Math.round(clientY - offsetY);
     el.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.03)`;
   }, []);
@@ -225,7 +229,7 @@ export function GroceryListView({
         lastY: e.clientY,
         offsetX,
         offsetY,
-        cardWidth: Math.min(rect.width, 420),
+        cardWidth: Math.min(rect.width, typeof window !== "undefined" ? window.innerWidth - 28 : 362, 420),
         hoverAisleId: null,
         hoverIsPill: false,
         headerHeight: getHeaderHeight(),
@@ -596,7 +600,7 @@ export function GroceryListView({
                 </span>
                 <h2 className="aisle-name">{group.aisle.name}</h2>
                 {isDropTarget && (
-                  <span className="drop-target-pill">Drop in {group.aisle.name}</span>
+                  <span className="drop-target-pill">Drop here</span>
                 )}
                 <span className="aisle-count tabular-nums">{group.items.length}</span>
                 <span className={`aisle-chevron ${isCollapsed ? "" : "open"}`} aria-hidden="true">
@@ -906,7 +910,7 @@ export function GroceryListView({
               className="drag-ghost-card"
               style={{
                 width: `${dragState.cardWidth}px`,
-                transform: `translate3d(${Math.round(dragState.initialX - dragState.offsetX)}px, ${Math.round(dragState.initialY - dragState.offsetY)}px, 0) scale(1.03)`,
+                transform: `translate3d(${Math.max(12, Math.round(((typeof window !== "undefined" ? window.innerWidth : 390) - dragState.cardWidth) / 2))}px, ${Math.round(dragState.initialY - dragState.offsetY)}px, 0) scale(1.03)`,
               }}
               aria-hidden="true"
               data-testid="drag-ghost-card"
