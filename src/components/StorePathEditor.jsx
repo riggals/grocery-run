@@ -175,7 +175,7 @@ export function StorePathEditor({
         <input
           type="text"
           className="text-input"
-          placeholder="Add aisle (e.g. Organic Wall, Wine & Beer)"
+          placeholder="Add aisle (e.g. Wine & Beer)"
           value={newAisleName}
           onChange={(e) => setNewAisleName(e.target.value)}
           maxLength={60}
